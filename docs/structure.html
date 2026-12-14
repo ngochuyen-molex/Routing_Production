@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="snowflake-source" content="cortex-agent-authored" />
+  <title>ROUTING - Project Structure</title>
+  <script type="application/json" id="snowflake-report-metadata">
+  {
+    "generated": "2026-11-19",
+    "intent": "Visual overview of the ROUTING package structure as built (checks, OpCenter files, SAP routing automation). Design details and status live in docs/architecture.md; this page only shows the shape.",
+    "dataSources": [
+      { "type": "file", "path": "src/routing/ (file listing, 2026-11-19)" },
+      { "type": "file", "path": "src/routing/cli.py (commands)" },
+      { "type": "file", "path": "src/routing/pipelines/recipes.py (RECIPES)" },
+      { "type": "file", "path": "docs/architecture.md (sections 0, 4, 5, 9)" }
+    ],
+    "sections": [
+      { "id": "layers", "title": "How the layers depend on each other",
+        "producerNotes": "Import rule from architecture.md section 5; folders as in src/routing/." },
+      { "id": "run-flow", "title": "routing run: plan, then phases",
+        "producerNotes": "Phases and steps from pipelines/recipes.py RECIPES and model/enums.py PHASES." },
+      { "id": "tree", "title": "Folder tree",
+        "producerNotes": "Real file listing of src/routing/ on 2026-11-19; regenerate when files are added." },
+      { "id": "folders", "title": "What goes in each folder" },
+      { "id": "commands", "title": "Commands",
+        "producerNotes": "From cli.py build_parser / CHECKS / OPC." },
+      { "id": "planned", "title": "Planned, not built",
+        "producerNotes": "From architecture.md sections 0, 4, 5 and 9." },
+      { "id": "rules", "title": "Rules" },
+      { "id": "history", "title": "History: the 2026-11-10 restructure" }
+    ]
+  }
+  </script>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+      max-width: 960px; width: 100%; box-sizing: border-box;
+      margin: 0 auto; padding: clamp(16px, 4vw, 28px);
+      color: light-dark(#1f2937, #e5e7eb);
+      background: light-dark(#ffffff, #111827);
+      line-height: 1.5;
+    }
+    h1, h2, h3 { color: light-dark(#0f172a, #f1f5f9); }
+    h2 { margin-top: 36px; border-bottom: 2px solid light-dark(#e5e7eb, #374151); padding-bottom: 4px; }
+    a { color: light-dark(#2563eb, #60a5fa); }
+    code { background: light-dark(#f3f4f6, #1f2937); padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+    .note { border-left: 4px solid light-dark(#2563eb, #60a5fa); background: light-dark(#eff6ff, #172554);
+            padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+    .tree {
+      font-family: Consolas, "Cascadia Mono", monospace; font-size: 14px;
+      background: light-dark(#f8fafc, #0b1220); border: 1px solid light-dark(#e5e7eb, #374151);
+      border-radius: 8px; padding: 16px; overflow-x: auto; white-space: pre; line-height: 1.6;
+    }
+    .tree .d { color: light-dark(#1d4ed8, #93c5fd); font-weight: 600; }
+    .tree .c { color: light-dark(#6b7280, #9ca3af); }
+    .tree .n { color: light-dark(#047857, #6ee7b7); font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card {
+      border: 1px solid light-dark(#e5e7eb, #374151); border-radius: 10px; padding: 14px 16px;
+      background: light-dark(#ffffff, #1f2937);
+    }
+    .card h3 { margin: 0 0 6px; font-size: 1.05em; }
+    .card p { margin: 0 0 8px; }
+    .card ul { margin: 0; padding-left: 18px; }
+    .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; margin-bottom: 6px;
+           background: light-dark(#dbeafe, #1e3a8a); color: light-dark(#1e3a8a, #dbeafe); }
+    .tag.sap { background: light-dark(#d1fae5, #064e3b); color: light-dark(#064e3b, #d1fae5); }
+    .table-wrap { overflow-x: auto; margin: 12px 0; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid light-dark(#d1d5db, #374151); padding: 6px 10px; text-align: left; vertical-align: top; }
+    th { background: light-dark(#f3f4f6, #1f2937); }
+    img, svg { max-width: 100%; height: auto; }
+    .mermaid { text-align: center; overflow-x: auto; }
+  </style>
+</head>
+<body>
+
+<h1>ROUTING - Project Structure</h1>
+<p>One installable package, <code>routing</code> (<code>pip install -e .</code>), with three jobs:
+pre-checks against SAP data in Snowflake, OpCenter upload files, and the SAP routing automation that
+replaces UiPath (<code>routing run</code>).</p>
+<div class="note">This page shows the <b>shape</b> of the code (as built, 2026-11-19). The design, the
+reasons and the status are in <a href="architecture.md">architecture.md</a>; what is checked or still open is
+only in <a href="verification.md">verification.md</a>; how to run is in <a href="../README.md">README.md</a>.</div>
+
+<h2 id="layers">How the layers depend on each other</h2>
+<p>Imports only go <b>downward</b>. <code>sap/</code> never imports Snowflake code and <code>resolve/</code>
+never touches SAP, so each can be tested alone. One check never imports another check.</p>
+<pre class="mermaid">
+flowchart TD
+  CLI["cli.py<br/>routing command"] --> PIPE["pipelines/<br/>run, recipes, workbook"]
+  CLI --> CHECKS["checks/<br/>stand-alone checks"]
+  CLI --> OPC["opc/<br/>OpCenter files"]
+  PIPE --> STEPS["steps/<br/>one class per SAP action"]
+  PIPE --> CHECKS
+  STEPS --> SAP["sap/<br/>SAP GUI scripting"]
+  STEPS --> LAYOUTS["layouts/<br/>operation layout per dept"]
+  STEPS --> RESOLVE["resolve/<br/>Snowflake rows to entities"]
+  RESOLVE --> DATA["data/<br/>SQL only"]
+  CHECKS --> DATA
+  OPC --> DATA
+  STEPS --> MODEL["model/<br/>requests, entities, results"]
+  LAYOUTS --> MODEL
+  RESOLVE --> MODEL
+  CHECKS --> MODEL
+  DATA --> CORE["core/<br/>config, db, clean, excel"]
+  SAP --> CORE
+  MODEL --> CORE
+</pre>
+
+<h2 id="run-flow">routing run: plan, then phases</h2>
+<p>Every row is planned from Snowflake first (Plan sheet; <code>--dry-run</code> stops here), then the
+phases run in this order for all rows. The file is saved after every row.</p>
+<pre class="mermaid">
+flowchart LR
+  X["Excel rows"] --> P["plan<br/>Snowflake: routings,<br/>copy source, alt BOMs,<br/>versions"]
+  P --> R["routing<br/>CA01 create /<br/>CA02 inactivate"]
+  R --> C["components<br/>CA02 allocation"]
+  C --> V["pv<br/>MM02 create / delete"]
+  V -. not built .-> O["opc<br/>TPM / workflow files"]
+</pre>
+<div class="table-wrap"><table>
+  <thead><tr><th>Action</th><th>routing</th><th>components</th><th>pv</th></tr></thead>
+  <tbody>
+    <tr><td>Add (Create)</td><td><code>CreateRouting</code></td><td><code>AllocateComponents</code> (not PLT)</td><td><code>CreateProductionVersion</code></td></tr>
+    <tr><td>Delete</td><td><code>InactivateRouting</code></td><td>-</td><td><code>DeleteProductionVersion</code></td></tr>
+    <tr><td>Assign Components</td><td>-</td><td><code>AllocateComponents</code></td><td>-</td></tr>
+  </tbody>
+</table></div>
+<p>Source: <code>pipelines/recipes.py</code> (<code>RECIPES</code>) - the only place that decides which steps a row gets.</p>
+
+<h2 id="tree">Folder tree</h2>
+<p>Green = added for the SAP automation (2026-11-17/18).</p>
+<div class="tree"><span class="d">ROUTING/</span>
+  pyproject.toml          <span class="c"># package + `routing` command; extras [dev], [sap] (pywin32)</span>
+  README.md               <span class="c"># install, how to run, commands, background</span>
+  <span class="d">archive/</span>                <span class="c"># retired: pre_uipath.py + its root launcher (2026-11-27)</span>
+
+  <span class="d">src/routing/</span>
+    cli.py                <span class="c"># routing run | check | opc | list</span>
+    <span class="d">core/</span>                 <span class="c"># config.py, db.py, clean.py, excel.py - no business logic</span>
+    <span class="d">data/</span>                 <span class="c"># SQL only, one module per SAP domain:</span>
+                          <span class="c">#   routing, bom, production_version, operation_values, material, tpm</span>
+    <span class="d">checks/</span>               <span class="c"># routing_condition, alt_bom, delete_status, operation_values,</span>
+                          <span class="c">#   production_version, pv_exist, routings_by_tool, tpm_exist</span>
+    <span class="d">opc/</span>                  <span class="c"># add_tpm, delete_tpm, update_tpm_priority, add_workflow, compare_workflow, tpm_common</span>
+
+    <span class="n">model/</span>                <span class="c"># plain data, no SAP, no Snowflake</span>
+      enums.py            <span class="c"># Action, Dept, OperationRole, Status, PHASES</span>
+      entities.py         <span class="c"># RoutingKey, Routing, Operation, ProductionVersion + shared rules (matches, copy source)</span>
+      requests.py         <span class="c"># Request per Excel row + CreateParams / AltBomChoice</span>
+      result.py           <span class="c"># StepResult (Done / Skipped / Failed)</span>
+      row_state.py        <span class="c"># RowState: request + plan + results</span>
+    <span class="n">resolve/</span>
+      routings.py         <span class="c"># Snowflake rows -> MaterialRoutings / MaterialVersions</span>
+    <span class="n">layouts/</span>
+      catalog.py          <span class="c"># LAYOUTS: AS, PLT, STP, MD, MD_SORTING (rows, work centers, details)</span>
+      select.py           <span class="c"># layout_for, description, operation_values, check_layout_fit</span>
+    <span class="n">sap/</span>                  <span class="c"># SAP GUI scripting only, no business rules</span>
+      session.py          <span class="c"># connect, status bar, warnings, reset without saving</span>
+      elements.py         <span class="c"># every SAP element id in one place</span>
+      table.py            <span class="c"># table cells, paging, find_row</span>
+      <span class="n">screens/</span>
+        ca01.py           <span class="c"># initial screen, copy dialog, alt BOM, header</span>
+        ca02.py           <span class="c"># open routing by group + counter, inactivate, save</span>
+        operations.py     <span class="c"># operation overview + details, missing setup check</span>
+        components.py     <span class="c"># component allocation</span>
+        mm02.py           <span class="c"># production version list: add, delete</span>
+    <span class="n">steps/</span>                <span class="c"># one class per SAP action: plan() + run()</span>
+      base.py             <span class="c"># Step interface, Context (Snowflake + SAP session)</span>
+      routing.py          <span class="c"># CreateRouting, InactivateRouting</span>
+      components.py       <span class="c"># AllocateComponents</span>
+      production_version.py  <span class="c"># CreateProductionVersion, DeleteProductionVersion</span>
+    <span class="d">pipelines/</span>
+      <span class="n">run.py</span>              <span class="c"># routing run: plan, phases, safe_run, RunSummary</span>
+      <span class="n">recipes.py</span>          <span class="c"># Action -> steps (RECIPES)</span>
+      <span class="n">workbook.py</span>         <span class="c"># read rows, RESULT_ columns, Plan + Run log sheets, save per row</span>
+
+  <span class="d">tests/</span>                  <span class="c"># pytest: checks + routing run with a fake SAP session</span>
+  <span class="d">tools/</span>                  <span class="c"># uipath_dump.py, uipath_catalog.py (read-only XAML readers)</span>
+  <span class="d">sql/</span>                    <span class="c"># reference SQL + check_misalign_workflow.dbcnb</span>
+  <span class="d">docs/</span>                   <span class="c"># architecture, verification, uipath_flows, uipath/ (UI element catalogue), ...</span>
+  <span class="d">output/</span>                 <span class="c"># generated Excel files (git-ignored)</span>
+</div>
+
+<h2 id="folders">What goes in each folder</h2>
+<div class="grid">
+  <div class="card"><span class="tag">foundation</span><h3>core/</h3>
+    <p>Config (plant, connection), Snowflake / SQL Server connections, cleaning, Excel I/O. Written once.</p></div>
+  <div class="card"><span class="tag">queries</span><h3>data/</h3>
+    <p>Only SQL, bound parameters, batched material lists. One module per SAP domain; similar queries in one module are intentional.</p></div>
+  <div class="card"><span class="tag">business logic</span><h3>checks/ &amp; opc/</h3>
+    <p>Stand-alone checks (<code>check_xxx(df)</code> + <code>run(path)</code>) and OpCenter upload files. Still usable on their own.</p></div>
+  <div class="card"><span class="tag">business logic</span><h3>model/</h3>
+    <p>Three kinds kept apart: <b>Request</b> (what the user asks), <b>Entity</b> (what exists in SAP), <b>Result</b> (what happened). The routing-matching rule lives once, on the entities.</p></div>
+  <div class="card"><span class="tag">business logic</span><h3>resolve/ &amp; layouts/</h3>
+    <p><code>resolve/</code> turns Snowflake rows into entities. <code>layouts/</code> holds each department's operation layout as data, not one script per department.</p></div>
+  <div class="card"><span class="tag sap">SAP</span><h3>sap/</h3>
+    <p>SAP GUI scripting: session, element ids, tables, one module per screen group. No business rules. Errors leave SAP <b>without saving</b>.</p></div>
+  <div class="card"><span class="tag sap">SAP</span><h3>steps/</h3>
+    <p>One class per action: <code>plan()</code> decides from Snowflake (Plan sheet), <code>run()</code> does it in SAP and returns a <code>StepResult</code>.</p></div>
+  <div class="card"><span class="tag">orchestration</span><h3>pipelines/</h3>
+    <p><code>run</code> plans every row, runs the phases, writes <code>RESULT_</code> columns and saves after each row.</p></div>
+  <div class="card"><span class="tag">entry point</span><h3>cli.py</h3>
+    <p>One <code>routing</code> command; file path as argument (or asked), so it runs unattended.</p></div>
+</div>
+
+<h2 id="commands">Commands</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Command</th><th>What</th></tr></thead>
+  <tbody>
+    <tr><td><code>routing run FILE</code> [<code>--dry-run</code>, <code>--phase routing|components|pv</code>, <code>--only add|delete|"assign components"</code>, <code>--rows</code>, <code>--slow</code>, <code>--sheet</code>]</td><td>SAP routing automation</td></tr>
+    <tr><td><code>routing check NAME FILE</code></td><td><code>routing-condition</code>, <code>alt-bom</code>, <code>delete-status</code>, <code>operation-values</code> (aliases <code>operation-capacity</code>, <code>util-eff</code>), <code>routings-by-tool</code>, <code>tpm-exist</code>, <code>pv-count</code>, <code>pv-by-group</code>, <code>pv-by-attributes</code>, <code>pv-fallback</code>, <code>pv-exist</code></td></tr>
+    <tr><td><code>routing opc NAME</code></td><td><code>add-tpm</code>, <code>add-workflow</code>, <code>compare-workflow</code>, <code>delete-tpm</code>, <code>update-tpm-priority</code></td></tr>
+    <tr><td><code>routing list</code></td><td>show all commands</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="planned">Planned, not built</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Piece</th><th>Where it would go</th><th>Status</th></tr></thead>
+  <tbody>
+    <tr><td>opc phase in <code>routing run</code> (AddTpm, AddWorkflow, DeleteTpm, InactivateWorkflow)</td><td><code>steps/opc.py</code> wrapping <code>opc/</code></td><td>not built; run the <code>routing opc ...</code> commands after the SAP run</td></tr>
+    <tr><td>Change capacity / work center / rename</td><td>new steps in <code>steps/</code> + params in <code>model/requests.py</code></td><td>backlog</td></tr>
+    <tr><td>Department rules shared with OpCenter</td><td><code>departments.py</code>, <code>opc/rules.py</code></td><td>designed only (architecture.md 5.3)</td></tr>
+    <tr><td>Same Info, Change Resource, copy from another material</td><td>-</td><td>backlog (architecture.md 9)</td></tr>
+    <tr><td>New BOM for plating (CS01)</td><td><code>CreateBom</code> step</td><td>not designed yet (architecture.md 4.1)</td></tr>
+    <tr><td>Simple UI / .exe for 1-2 users</td><td>thin layer over <code>pipelines/run</code></td><td>idea only</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="rules">Rules</h2>
+<ol>
+  <li><b>One job per layer:</b> SQL in <code>data/</code>, rules in <code>model/</code> / <code>checks/</code> / <code>layouts/</code>, SAP screens in <code>sap/</code>, files and arguments in <code>pipelines/</code> / <code>cli.py</code>.</li>
+  <li><b>Element ids in one place:</b> <code>sap/elements.py</code>; every new one is also logged in <code>docs/uipath/ui_elements.md</code>.</li>
+  <li><b>No hardcoded values:</b> plant and connection in <code>core/config.py</code>, credentials in <code>.env</code>, file paths as arguments.</li>
+  <li><b>Safe SQL:</b> bound parameters, never string-built material lists.</li>
+  <li><b>Safe SAP:</b> Save is only the last action of a step; any failure leaves SAP without saving.</li>
+  <li><b>Verify by comparison:</b> a changed check must give the same output as before on the same input.</li>
+</ol>
+
+<h2 id="history">History: the 2026-11-10 restructure</h2>
+<p>The first version of this page proposed moving the loose root scripts into the package (done 2026-11-11).
+For reference:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Old root script</th><th>Now</th></tr></thead>
+  <tbody>
+    <tr><td>check_routing_condition.py</td><td>checks/routing_condition.py (SQL in data/routing.py)</td></tr>
+    <tr><td>alt_bom_count.py</td><td>checks/alt_bom.py (SQL in data/bom.py)</td></tr>
+    <tr><td>check_delete.py</td><td>checks/delete_status.py</td></tr>
+    <tr><td>check_operation_capacity.py, check_util_eff.py</td><td>checks/operation_values.py (merged 2026-11-16; old names are CLI aliases)</td></tr>
+    <tr><td>count_production_version.py + lookup_production_version.py</td><td>checks/production_version.py</td></tr>
+    <tr><td>find_routings_by_tool.py, check_tpm_exist.py</td><td>checks/routings_by_tool.py, checks/tpm_exist.py</td></tr>
+    <tr><td>opc/*.py</td><td>src/routing/opc/</td></tr>
+  </tbody>
+</table></div>
+<p><code>pre_uipath.py</code>, the last root shim for UiPath / VBS, was moved to <code>archive/</code> on 2026-11-27.</p>
+
+<script src="/libs/mermaid@10.9.6/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: true, securityLevel: 'strict' });
+</script>
+</body>
+</html>
