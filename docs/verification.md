@@ -109,8 +109,10 @@ Nothing has been run against real SAP yet.
       (`alt BOM 1 not active (active: 2)`).
 - [ ] **Material with no task list yet** (checked 2026-12-15, plant 1901: 94 materials with only a
       stale `MAPL` link + 21,679 with no link, 357 of them with an active BOM). Create is skipped
-      with the same text as "no routing suitable to copy". Proposal: own skip reason + copy from
-      another material (`COPY_FROM_MATERIAL`); the new group name in CA01 (UiPath: `"M"` + first 7
+      with the same text as "no routing suitable to copy". **Decided: the copy source is keyed in
+      by hand** in `COPY_FROM_MATERIAL` (no automatic pick; rejected design in `docs/archive.md`);
+      also fix the target group in "Entry Option: Group" (row material's group, not the source's).
+      The new group name in CA01 (UiPath: `"M"` + first 7
       characters of the material, `ctxt[5]`) is **not confirmed**. Rule: the whole row is skipped
       (routing, components, production version, later OpCenter lines) with one shared reason, today
       each step gives its own "no routing ..." text. States, queries, SQL and the plan:

@@ -887,23 +887,58 @@ GROUP BY 1 ORDER BY 1
 The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_ROUTING_OPERATIONS`,
 `SQL_MATERIALS_AT_PLANT`, `SQL_ROUTINGS_WITH_RESOURCE`); the one above is for analysis only.
 
-#### How to handle it (proposal, not built)
+#### Decision: the copy source from another material is always keyed in by hand (2026-12-15, not built)
 
-1. **Detect** in `CreateRouting.plan`: `ctx.routings(material)` has no routing at all (states 1 and 2).
-   Give its own skip reason, e.g. `no task list for this material - fill COPY_FROM_MATERIAL`, different
-   from `none suitable to copy`. Without the new column the row stays skipped (nothing guessed).
-2. **Copy source from another material**: new columns `COPY_FROM_MATERIAL` + `COPY_FROM_GROUP` /
-   `COPY_FROM_GC`. The planner loads that material's routings (`ctx.load_routings`) and applies the
-   same rules (`can_be_copied_for`, sorting shape, `check_layout_fit`). Also allowed for materials that
-   do have routings, when the user wants another material's routing on purpose.
-3. **SAP side**: the CA01 copy dialog already types the source material
-   (`ca01.choose_copy_source`, `source.material`); with no task list there is **no "Entry Option:
-   Group" popup**, SAP needs a **new group** typed in `wnd[0]/usr/ctxt[5]` (UiPath, commented out
-   "FOR NO TASK LIST ONLY": `"M" + first 7 characters of the material`).
+The source is **never chosen automatically** from another material. The user looks at the candidate,
+checks it, and types it in the request file. An automatic pick (default sample per layout, single
+candidate) was designed and dropped, see `docs/archive.md` "Rejected: automatic copy source for
+materials without a task list" (full rules + why).
+
+New request column `COPY_FROM_MATERIAL` (working name, the user called it `material_to_copy`), with
+the existing `COPY_FROM_GROUP` / `COPY_FROM_GC` as optional pins:
+
+| Case | What happens |
+|---|---|
+| material **has** a task list, `COPY_FROM_MATERIAL` blank | current flow: copy from a routing of the **same** material, picked by the planner (or `COPY_FROM_GROUP` / `_GC`) |
+| `COPY_FROM_MATERIAL` **filled** (with or without a task list) | copy from **that** material. `COPY_FROM_GROUP` / `_GC` filled: exactly that routing; blank: the planner picks one of that material's routings with the usual rules. Either way the same checks as today: status 4, not flagged, trial / not trial as the resource, sorting shape, `check_layout_fit` |
+| material has **no** task list (states 1 + 2), `COPY_FROM_MATERIAL` blank | **whole row skipped** (rule below), reason `no task list - fill COPY_FROM_MATERIAL`. All departments, AS included |
+| the given source fails a check | row skipped with the check's reason (as for `COPY_FROM_GROUP` today); nothing is created |
+
+How the user works with it:
+1. `routing run FILE --dry-run`: the Plan sheet and `RESULT_ROUTING` list the no-task-list rows
+   before SAP is touched.
+2. Look up a suitable material (same department / layout, same resource or tool family, special
+   requests), fill `COPY_FROM_MATERIAL` (and `COPY_FROM_GROUP` / `_GC` to pin one routing).
+3. Run again (dry run first if wanted). The planner checks the source; the real run creates the
+   routing, then components and production versions as for any Create. Rows already `Done` are
+   left alone, so this also works as a rerun after a normal run.
+
+Build steps:
+
+1. **Detect** in `CreateRouting.plan`: `ctx.routings(material)` has no routing at all (states 1 and 2;
+   the planner query covers this exactly, checked 2026-12-15: 6,583 materials with a routing in both
+   the planner query and the state query, 0 differences). Own skip reason, not the "none suitable"
+   text.
+2. **Read the source**: `Request.copy_from` may have another material (`COPY_FROM_MATERIAL`). The
+   planner loads that material's routings (`ctx.load_routings`) and applies the same rules
+   (`can_be_copied_for`, sorting shape, `check_layout_fit`).
+3. **SAP side**:
+   - copy dialog: "Select Object to be Copied" already types the **source** material
+     (`ca01.choose_copy_source` uses `source.material`); the copy list 2120 is matched by the
+     source's group + counter as today;
+   - **target group, must change**: `ca01.choose_target_group` today picks the **copy source's**
+     group in "Entry Option: Group", which is right only when source and target are the same
+     material. With another material it must be **the row material's own group** (when it has task
+     lists);
+   - **no task list**: no "Entry Option: Group" popup, SAP needs a **new group** typed in
+     `wnd[0]/usr/ctxt[5]` (UiPath, commented out "FOR NO TASK LIST ONLY": `"M" + first 7 characters
+     of the material`) - **confirm the naming rule in SAP before building**.
 4. **Later phases**: components and pv use the group / group counter read from the new routing
-   (as for any Create); the alt BOM of the new material is its own.
+   (as for any Create); the alt BOM is the row material's own.
 5. **States 3 and 4** (only flagged / no status 4) stay a skip with their own reason; reactivating a
    flagged routing is a manual step (untick the deletion flag).
+6. **Template / docs**: add `COPY_FROM_MATERIAL` (and `COPY_FROM_GROUP` / `COPY_FROM_GC`, not in
+   `Routing_template.xlsx` today) to the request template and README.
 
 **Rule: no task list = skip the whole row, not only the routing (decided 2026-12-15).** A Create row
 for a material with no task list, and no `COPY_FROM_MATERIAL` to copy from, must not run anything else:
