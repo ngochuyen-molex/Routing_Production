@@ -905,6 +905,27 @@ The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_R
 5. **States 3 and 4** (only flagged / no status 4) stay a skip with their own reason; reactivating a
    flagged routing is a manual step (untick the deletion flag).
 
+**Rule: no task list = skip the whole row, not only the routing (decided 2026-12-15).** A Create row
+for a material with no task list, and no `COPY_FROM_MATERIAL` to copy from, must not run anything else:
+no routing, no component allocation, no production version, and no OpCenter file lines later (they need
+the group / group counter that does not exist). Each step shows `Skipped` with the same reason in its
+own result column (`RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02`), so the row is visible in the
+results and nothing is half done.
+
+Today this already happens through two other checks, but with a different reason on each step:
+
+| Step | Why it skips now | Text in the result |
+|---|---|---|
+| `CreateRouting` | no routing to copy | `no normal (not TRIAL) routing of this material to copy from ...` |
+| `AllocateComponents` | `target_routing` is `None` and `CreateRouting` is skipped (`routing_created_this_run` false) | `no routing to allocate components to` |
+| `CreateProductionVersion` | same check | `no routing to attach the version to` |
+
+To do when built: use one reason for all three (e.g. `no task list for this material`), set once by
+`CreateRouting.plan` and read by the later steps (`row.plan.skip`), so the Plan sheet and the result
+cells say the same thing. With `COPY_FROM_MATERIAL` filled and valid, the row is no longer a
+no-task-list case and all steps run as for any Create. Keep the skip as a check at planning time
+(Snowflake only); do not try it in SAP and fail there.
+
 SAP UI elements involved are already logged in `docs/uipath/ui_elements.md` (section 3.1: copy-from
 `tbar[1]/btn[5]`, copy dialog, popups 2110 / 2120, new-group field `ctxt[5]`). Anything new found
 when this is built goes into section 4 of that file (rule: log new UI elements).

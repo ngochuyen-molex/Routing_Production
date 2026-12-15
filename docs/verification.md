@@ -111,7 +111,9 @@ Nothing has been run against real SAP yet.
       stale `MAPL` link + 21,679 with no link, 357 of them with an active BOM). Create is skipped
       with the same text as "no routing suitable to copy". Proposal: own skip reason + copy from
       another material (`COPY_FROM_MATERIAL`); the new group name in CA01 (UiPath: `"M"` + first 7
-      characters of the material, `ctxt[5]`) is **not confirmed**. States, queries, SQL and the plan:
+      characters of the material, `ctxt[5]`) is **not confirmed**. Rule: the whole row is skipped
+      (routing, components, production version, later OpCenter lines) with one shared reason, today
+      each step gives its own "no routing ..." text. States, queries, SQL and the plan:
       `docs/architecture.md` section 9 "Copy from another material". Not built.
 - [ ] Dry run does not fix the Delete target (the real run plans again). Proposal: the dry run
       writes the planned group / group counter into Delete rows.
