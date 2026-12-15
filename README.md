@@ -84,11 +84,46 @@ copy .env.example .env
 ```
 
 Open `.env` and fill in the OpCenter SQL Server values (`SQL_SERVER`, `SQL_DATABASE`,
-`SQL_USERNAME`, `SQL_PASSWORD`, `SQL_DRIVER`). Plant, Snowflake connection, SAP Logon entry and
-output folder have defaults; override them there only if needed. `.env` is read from the ROUTING
+`SQL_USERNAME`, `SQL_PASSWORD`, `SQL_DRIVER`). Plant, Snowflake connection name, SAP Logon entry and
+output folder have defaults; override them there only if needed. The Snowflake login itself is
+**not** in `.env`: see step 4. `.env` is read from the ROUTING
 folder, wherever you run the command from. **Never commit `.env`** (it is in `.gitignore`).
 
-### 4. Check
+### 4. Snowflake connection `connections.toml`
+
+The tool reads SAP data from Snowflake with the connection named `default` in Snowflake's own
+`connections.toml` (not in `.env`). The same file is used by the Snowflake CLI, SnowSQL and the
+Snowflake VS Code extension, so it may exist already: check first.
+
+| | |
+|---|---|
+| Path | `C:\Users\%USERNAME%\.snowflake\connections.toml` |
+| Create the folder / file | `mkdir %USERPROFILE%\.snowflake` then `notepad %USERPROFILE%\.snowflake\connections.toml` |
+| Entry name | `[default]` - another name works if you set `SNOWFLAKE_CONNECTION=<name>` in `.env` |
+
+```toml
+[default]
+account = "<account identifier, e.g. orgname-accountname>"
+user = "<your Snowflake login, e.g. your company email>"
+authenticator = "externalbrowser"      # company SSO: a browser window opens to log in
+warehouse = "<warehouse>"
+database = "MLX_DATALAKE"
+schema = "MLX_SAP_ECC"
+role = "<your role>"
+```
+
+Get the account, warehouse and role from a colleague who already uses the tool, or from your
+Snowflake admin. No password is stored: `externalbrowser` logs in through the browser on first use of a
+run (a login window opening is normal). The account also needs read access to
+`MLX_DATALAKE.MLX_SAP_ECC`. **Never commit this file** (it lives in your user folder, not the repo).
+
+To test the connection alone, with the venv activated if you use one (way B):
+
+```cmd
+python -c "import snowflake.connector as s; c = s.connect(connection_name='default'); print(c.cursor().execute('select current_user()').fetchone())"
+```
+
+### 5. Check
 
 Open a **new** terminal (B: activate first), then:
 
