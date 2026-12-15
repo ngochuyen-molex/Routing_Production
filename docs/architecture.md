@@ -841,23 +841,51 @@ with an **active BOM** (`MAST` usage 1 + `STKO` status 01), not E3, no live rout
 5051574000, 5041766001 (state 1, no `MAPL` rows); 5052784070, 5052781533 (state 2, links exist but
 the headers are gone).
 
-SQL used (state per material; run again to refresh the numbers):
+SQL used (state per material at plant 1901; run it again to refresh the numbers). Tested 2026-12-15,
+it gives the table above; the last column adds the "active BOM" narrowing (states 1 + 2: 297 + 60 =
+357). To list the materials instead of counting, drop the `GROUP BY` and select `b.MATNR`, `b.MTART`,
+`b.MMSTA`, the state and `bm.MATNR IS NOT NULL` (`MTART` = `HALB` / `FERT`):
 
 ```sql
--- per material: counts of MAPL links and of live / active / status-4 headers
-SELECT mp.MATNR, COUNT(*) mapl_rows,
-       SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL,1,0)) live_headers,
-       SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='',1,0)) active_headers,
-       SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='' AND pk.STATU='4',1,0)) status4_active
-FROM MLX_DATALAKE.MLX_SAP_ECC.MAPL mp
-LEFT JOIN MLX_DATALAKE.MLX_SAP_ECC.PLKO pk
-  ON pk.MANDT=mp.MANDT AND pk.PLNTY=mp.PLNTY AND pk.PLNNR=mp.PLNNR AND pk.PLNAL=mp.PLNAL
- AND pk.LOEKZ=' ' AND pk.DW_SOFT_DELETE_FLAG=0
-WHERE mp.WERKS='1901' AND mp.PLNTY='N' AND mp.DW_SOFT_DELETE_FLAG=0
-GROUP BY mp.MATNR
--- state 1 = material (MARC) not in this result; 2 = live_headers = 0; 3 = active_headers = 0;
--- 4 = status4_active = 0; 5 = otherwise. Left join to MARC (WERKS 1901) for the base list.
+WITH base AS (                                  -- every material of the plant, not flagged for deletion
+  SELECT c.MATNR, c.MMSTA, ma.MTART
+  FROM MLX_DATALAKE.MLX_SAP_ECC.MARC c
+  LEFT JOIN MLX_DATALAKE.MLX_SAP_ECC.MARA ma ON ma.MATNR = c.MATNR AND ma.DW_SOFT_DELETE_FLAG = 0
+  WHERE c.WERKS = '1901' AND c.DW_SOFT_DELETE_FLAG = 0 AND TRIM(c.LVORM) = ''
+), links AS (                                   -- per material: its task list links and header counts
+  SELECT mp.MATNR,
+         SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL, 1, 0)) AS live_headers,
+         SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='', 1, 0)) AS active_headers,
+         SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='' AND pk.STATU='4', 1, 0)) AS status4_active
+  FROM MLX_DATALAKE.MLX_SAP_ECC.MAPL mp
+  LEFT JOIN MLX_DATALAKE.MLX_SAP_ECC.PLKO pk
+    ON pk.MANDT = mp.MANDT AND pk.PLNTY = mp.PLNTY AND pk.PLNNR = mp.PLNNR AND pk.PLNAL = mp.PLNAL
+   AND pk.LOEKZ = ' ' AND pk.DW_SOFT_DELETE_FLAG = 0
+  WHERE mp.WERKS = '1901' AND mp.PLNTY = 'N' AND mp.DW_SOFT_DELETE_FLAG = 0
+  GROUP BY mp.MATNR
+), bom AS (                                     -- materials with an active BOM (usage 1, status 01)
+  SELECT DISTINCT m.MATNR
+  FROM MLX_DATALAKE.MLX_SAP_ECC.MAST m
+  JOIN MLX_DATALAKE.MLX_SAP_ECC.STKO s
+    ON s.STLNR = m.STLNR AND s.STLAL = m.STLAL AND s.DW_SOFT_DELETE_FLAG = 0 AND s.STLST = '01'
+  WHERE m.WERKS = '1901' AND m.STLAN = '1' AND m.DW_SOFT_DELETE_FLAG = 0
+)
+SELECT CASE WHEN l.MATNR IS NULL THEN 1          -- no MAPL row at all
+            WHEN l.live_headers = 0 THEN 2       -- MAPL row, no live routing header
+            WHEN l.active_headers = 0 THEN 3     -- only deletion-flagged routings
+            WHEN l.status4_active = 0 THEN 4     -- active routings, none status 4
+            ELSE 5 END AS state,                 -- has an active status-4 routing
+       COUNT(*) AS materials,
+       COUNT_IF(b.MMSTA = 'E3') AS status_e3,
+       COUNT_IF(bm.MATNR IS NOT NULL AND b.MMSTA <> 'E3') AS with_active_bom_not_e3
+FROM base b
+LEFT JOIN links l ON l.MATNR = b.MATNR
+LEFT JOIN bom bm ON bm.MATNR = b.MATNR
+GROUP BY 1 ORDER BY 1
 ```
+
+The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_ROUTING_OPERATIONS`,
+`SQL_MATERIALS_AT_PLANT`, `SQL_ROUTINGS_WITH_RESOURCE`); the one above is for analysis only.
 
 #### How to handle it (proposal, not built)
 
