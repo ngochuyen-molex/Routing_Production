@@ -796,6 +796,91 @@ Open items per step: `docs/verification.md` (the only checklist).
 
 ### Copy from another material (user idea, logged 2026-11-17, not built)
 
+**Status 2026-12-15:** analysis and database numbers below are done; nothing is built. Open questions
+are listed at the end of this section; the checklist item is in `docs/verification.md` (Business rules).
+
+#### How "no task list" is seen today
+
+All routing queries (`data/routing.py`) start at `MAPL` (material -> task list link, plant 1901,
+task list type `N`) and join `PLKO` (header), `PLAS` / `PLPO` / `CRHD` (operations, work centers).
+The planner uses `routing_operations` (-> `resolve/routings.py` -> `ctx.routings(material)`). A
+routing counts as present when `MAPL.LOEKZ` and `PLKO.LOEKZ` are blank and `MAPL` / `PLKO` / `PLAS` /
+`PLPO` `DW_SOFT_DELETE_FLAG = 0`. Deletion-flagged routings (`PLKO.DELKZ = 'X'`) are **kept**
+(`Routing.deleted`): they count as existing, so Create says "routing inactive ..., untick the
+deletion flag" instead of creating a second one.
+
+| Query | Used by | "No task list" means |
+|---|---|---|
+| `SQL_MATERIALS_AT_PLANT` | `checks/routing_condition` | no `MAPL` row (`LOEKZ = ' '`); **no `PLKO` join**, so a link whose header is gone still counts as "at plant" |
+| `SQL_ROUTINGS_WITH_RESOURCE` | `checks/routing_condition` | no row with a live header **and** operations (inner joins) |
+| `SQL_ROUTING_OPERATIONS` | planner (`ctx.routings`) | no live header (left joins: a header without operations still counts) |
+| `SQL_WORK_CENTERS_0020`, `SQL_DELETED_STATUS_0020`, `SQL_GROUP_COUNTERS` | checks, opc | not for this decision (they need operation 0020, a material status or a group counter) |
+
+`CreateRouting.plan` (`steps/routing.py`): no routing -> `routings.copy_source(...)` is `None` ->
+skip `no normal (not TRIAL) routing of this material to copy from ... (status 4, not flagged, layout X)`.
+**That message is also given when the material has routings but none can be copied** (only trial,
+wrong layout, wrong sorting shape, not status 4), so today "no task list at all" and "none
+suitable" cannot be told apart.
+
+#### The states (database check 2026-12-15, plant 1901)
+
+Materials with a `MARC` row at 1901, not flagged for deletion (`LVORM` blank):
+
+| # | State | Materials | Of them status E3 |
+|---|---|---|---|
+| 1 | No `MAPL` row at all | 21,679 | 319 |
+| 2 | `MAPL` row, but no live routing header (all deleted or removed) | 94 | 2 |
+| 3 | Only deletion-flagged routings | 697 | 615 |
+| 4 | Active routings, none with status 4 | 1 | 0 |
+| 5 | Has an active status-4 routing | 5,548 | 20 |
+
+States 1 and 2 are the "no task list" cases; 3 and 4 have routings but nothing to copy; 5 is normal.
+Most of state 1 are materials that never get a routing (raw materials, ...). Narrowed to materials
+with an **active BOM** (`MAST` usage 1 + `STKO` status 01), not E3, no live routing: **357**
+(202 HALB, 155 FERT, the ones that realistically need a task list). Examples: 5052200400,
+5051574000, 5041766001 (state 1, no `MAPL` rows); 5052784070, 5052781533 (state 2, links exist but
+the headers are gone).
+
+SQL used (state per material; run again to refresh the numbers):
+
+```sql
+-- per material: counts of MAPL links and of live / active / status-4 headers
+SELECT mp.MATNR, COUNT(*) mapl_rows,
+       SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL,1,0)) live_headers,
+       SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='',1,0)) active_headers,
+       SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='' AND pk.STATU='4',1,0)) status4_active
+FROM MLX_DATALAKE.MLX_SAP_ECC.MAPL mp
+LEFT JOIN MLX_DATALAKE.MLX_SAP_ECC.PLKO pk
+  ON pk.MANDT=mp.MANDT AND pk.PLNTY=mp.PLNTY AND pk.PLNNR=mp.PLNNR AND pk.PLNAL=mp.PLNAL
+ AND pk.LOEKZ=' ' AND pk.DW_SOFT_DELETE_FLAG=0
+WHERE mp.WERKS='1901' AND mp.PLNTY='N' AND mp.DW_SOFT_DELETE_FLAG=0
+GROUP BY mp.MATNR
+-- state 1 = material (MARC) not in this result; 2 = live_headers = 0; 3 = active_headers = 0;
+-- 4 = status4_active = 0; 5 = otherwise. Left join to MARC (WERKS 1901) for the base list.
+```
+
+#### How to handle it (proposal, not built)
+
+1. **Detect** in `CreateRouting.plan`: `ctx.routings(material)` has no routing at all (states 1 and 2).
+   Give its own skip reason, e.g. `no task list for this material - fill COPY_FROM_MATERIAL`, different
+   from `none suitable to copy`. Without the new column the row stays skipped (nothing guessed).
+2. **Copy source from another material**: new columns `COPY_FROM_MATERIAL` + `COPY_FROM_GROUP` /
+   `COPY_FROM_GC`. The planner loads that material's routings (`ctx.load_routings`) and applies the
+   same rules (`can_be_copied_for`, sorting shape, `check_layout_fit`). Also allowed for materials that
+   do have routings, when the user wants another material's routing on purpose.
+3. **SAP side**: the CA01 copy dialog already types the source material
+   (`ca01.choose_copy_source`, `source.material`); with no task list there is **no "Entry Option:
+   Group" popup**, SAP needs a **new group** typed in `wnd[0]/usr/ctxt[5]` (UiPath, commented out
+   "FOR NO TASK LIST ONLY": `"M" + first 7 characters of the material`).
+4. **Later phases**: components and pv use the group / group counter read from the new routing
+   (as for any Create); the alt BOM of the new material is its own.
+5. **States 3 and 4** (only flagged / no status 4) stay a skip with their own reason; reactivating a
+   flagged routing is a manual step (untick the deletion flag).
+
+SAP UI elements involved are already logged in `docs/uipath/ui_elements.md` (section 3.1: copy-from
+`tbar[1]/btn[5]`, copy dialog, popups 2110 / 2120, new-group field `ctxt[5]`). Anything new found
+when this is built goes into section 4 of that file (rule: log new UI elements).
+
 The copy-source override (section 0) gives flexibility, and should later also cover a routing of
 **another material**, e.g. when the material has **no task list yet** (no routing to copy from
 its own group). That is a branch of Create:

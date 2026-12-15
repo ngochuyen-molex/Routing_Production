@@ -107,6 +107,12 @@ Nothing has been run against real SAP yet.
 - [ ] Production version planned for an **inactive alt BOM** (`Alt Bom` = 1 when only 2 is active):
       component allocation is skipped, the pv step only warns. Proposal: skip it the same way
       (`alt BOM 1 not active (active: 2)`).
+- [ ] **Material with no task list yet** (checked 2026-12-15, plant 1901: 94 materials with only a
+      stale `MAPL` link + 21,679 with no link, 357 of them with an active BOM). Create is skipped
+      with the same text as "no routing suitable to copy". Proposal: own skip reason + copy from
+      another material (`COPY_FROM_MATERIAL`); the new group name in CA01 (UiPath: `"M"` + first 7
+      characters of the material, `ctxt[5]`) is **not confirmed**. States, queries, SQL and the plan:
+      `docs/architecture.md` section 9 "Copy from another material". Not built.
 - [ ] Dry run does not fix the Delete target (the real run plans again). Proposal: the dry run
       writes the planned group / group counter into Delete rows.
 - [ ] `routing check routing-condition` still counts trial routings as existing (H.3) - keep or
