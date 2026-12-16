@@ -1,6 +1,6 @@
 """Command line entry point.
 
-    routing run FILE [--dry-run] [--phase routing] [--only create] [--rows 5-12] [--slow]
+    routing run FILE [--dry-run] [--phase routing] [--only add] [--rows 5-12] [--slow]
     routing import-change FORM [--sheet 20261126] [--dept MD] [-o OUT]
     routing run-change FILE [--dry-run] [--rows 5-12] [--slow]
     routing change-template OUT

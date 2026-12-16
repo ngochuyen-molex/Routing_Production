@@ -1,7 +1,7 @@
 # Routing automation in Python - architecture (draft for review)
 
-Status: **routing, components and pv phases built and run against SAP on test rows** (2026-11-19); opc phase not built. Open items: `docs/verification.md`.
-Background, decisions and SAP facts: `README.md` (Background: replacing UiPath). UiPath behaviour being replaced: `docs/uipath_flows.md`.
+Status: **routing, components and pv phases built and run against SAP on test rows** (first live runs 2026-11-19; copy from another material checked live 2026-12-16); `Change` built, not run live; opc phase not built. Open items: `docs/verification.md`.
+Background, decisions and SAP facts: `README.md` (Background: replacing UiPath). UiPath behaviour replaced (UiPath is no longer used for routing): `docs/uipath_flows.md`.
 
 ## 0. Implementation status
 
@@ -9,23 +9,23 @@ Background, decisions and SAP facts: `README.md` (Background: replacing UiPath).
 |---|---|---|
 | model | `model/` (enums, entities, requests, result, row_state) | built, tested |
 | pipeline | `pipelines/run.py`, `recipes.py`, `workbook.py` (in the existing `pipelines/` folder, not a new `pipeline/`) | built, tested; `routing run FILE --dry-run` checked against Snowflake |
-| SAP core | `sap/session.py`, `elements.py`, `table.py` | built, **not run against SAP** |
-| routing phase | `sap/screens/ca01.py`, `ca02.py`, `operations.py`, `layouts/`, `resolve/routings.py`, `steps/routing.py` (`CreateRouting`, `InactivateRouting`, `ChangeRouting`) | built, fake-SAP tests; open element ids: `docs/verification.md` |
-| components phase | `sap/screens/components.py`, `steps/components.py` (`AllocateComponents`) | built (screen code + 0030 / 0020 rule copied from `SAP_automation`), plan tested, **not run against SAP** |
-| pv phase | `sap/screens/mm02.py`, `steps/production_version.py` (`CreateProductionVersion`, `DeleteProductionVersion`), `data/bom.alt_bom_numbers` | built (MM02 create copied from `SAP_automation`; delete button confirmed in 4 UiPath flows), plan tested + dry run on Snowflake |
-| opc phase | - | not built |
+| SAP core | `sap/session.py`, `elements.py`, `table.py` | built, run against SAP (live runs below) |
+| routing phase | `sap/screens/ca01.py`, `ca02.py`, `operations.py`, `layouts/`, `resolve/routings.py`, `steps/routing.py` (`CreateRouting`, `InactivateRouting`, `ChangeRouting`) | built, fake-SAP tests; create AS / PLT / STP / MD and inactivate run live (2026-11-19), copy from another material checked live (2026-12-16); `ChangeRouting` not run live; layouts not marked verified; open element ids: `docs/verification.md` |
+| components phase | `sap/screens/components.py`, `steps/components.py` (`AllocateComponents`) | built (screen code + 0030 / 0020 rule copied from `SAP_automation`), plan tested, run live |
+| pv phase | `sap/screens/mm02.py`, `steps/production_version.py` (`CreateProductionVersion`, `DeleteProductionVersion`), `data/bom.alt_bom_numbers` | built; create run live; delete fix (row by cursor) not run live yet (`docs/verification.md`) |
+| opc phase | - | not built (run `routing opc ...` separately); `--phase opc` is accepted but has no steps |
 
 Scope = the UiPath files the user runs (`docs/uipath_flows.md` 1.1) and what they invoke:
 
 | UiPath | Python | State |
 |---|---|---|
 | `create_routing_as` / `_plt` / `_stamping` / `_mold` + `nested_find_copy_routing`, `find_valid_routing_tocopy` | Action `Add`, layouts AS / PLT / STP / MD / MD_SORTING, `CreateRouting` | built |
-| `create_routing_sameinfo` | - | **backlog**: not in the code (removed 2026-11-18), design in section 9 |
+| `create_routing_sameinfo` | - | **backlog**: not in the code (removed 2026-11-18), design in section 9, Backlog |
 | `assign_bom_activity` (inside create) | `AllocateComponents` | built |
 | `bom_assign/main_bom_assignment` + `choose_routing_allocate_bom` | Action **`Assign Components`** -> `AllocateComponents` on an existing routing | built (2026-11-18) |
 | `change_routing/inactive_routing` | Action `Delete` -> `InactivateRouting` | built |
 | `production_version_main`: Add (`add_pd`, `add_production_detail`), DELETE (`delete_production_version`) | `CreateProductionVersion`, `DeleteProductionVersion` | built |
-| `change_resource` | - | **backlog**: planned as Delete old + Create new (section 9) |
+| `change_resource` | - | **backlog**: planned as Delete old + Create new (section 9, Backlog) |
 | `change_capacity`, `change_capacity_molding` | Action **`Change`** -> `ChangeRouting` (change template, `routing import-change` / `run-change`) | built (2026-12-02), fake-SAP tests + dry run on Snowflake / OpCenter; **not run against SAP** |
 | `delete_pd_textdesc`, `delete_all_pd`, `delete_product_version`, `delete_routing`, `change_wc_sap`, `change_routing/choose_routing` | - | **out of scope** (not run / not invoked by the files above) |
 
@@ -56,7 +56,7 @@ Production versions (pv phase):
 - **Create**: one version per wanted alt BOM **that has none yet** on the routing. `ALL BOM` =
   the material's **real active alt BOM numbers** (`data/bom.alt_bom_numbers`, not the count), minus
   the ones that already have a version -> a partly done routing is completed, never duplicated
-  (solves the ALL BOM concern of `docs/production_version.md`; example: M5013300/34 has B1 + B2 ->
+  (solves the former ALL BOM concern, now in `docs/archive.md`; example: M5013300/34 has B1 + B2 ->
   only B3 planned). Text = routing description + ` B<n>` (STP / stamping: no ` B<n>`, just the
   description; the alt BOM is still set in the version), shortened like `SAP_automation` (drop
   ` - <material>` when over 40). Next number = highest below 5000 + 1. Trial routings: no version.
@@ -76,9 +76,9 @@ Components phase:
 
 Choices made while building:
 - **Planning reads all routings of the input materials once** (`data/routing.routing_operations`:
-  status, deletion flag, operations), then decides per row with the entity methods (section 5.5):
+  status, deletion flag, operations), then decides per row with the entity methods (section 6.1):
   existing routing (matching rule on the operation view's work centers, active before flagged), copy source (status 4, not
-  flagged, not TRIAL, layout-compatible first, then same resource, then newest counter), group size.
+  flagged, trial only for a trial resource, layout-compatible first, then same resource, then newest counter), group size.
 - **Create skips** when the routing already exists (`routing already exists G/C`) or is
   deletion-flagged (`routing inactive G/C, untick the deletion flag`); the key is still kept for
   later phases.
@@ -95,15 +95,16 @@ Choices made while building:
   To copy from another routing, fill `refer_material` / `refer_group` / `refer_gc` (the older
   `COPY_FROM_GROUP` / `COPY_FROM_GC` still work for the same material); only the user fills these,
   so the planner's own pick never becomes a fixed override. An override must still be a valid
-  source (status 4, not flagged, not TRIAL, sorting shape, layout fit), else the row is skipped.
+  source (status 4, not flagged, trial rule, sorting shape, layout fit), else the row is skipped.
   Since 2026-12-15 the source may be a routing of **another material** (section 9, "Copy from
   another material"; columns in README "Request file").
-- **TRIAL** (decided 2026-11-17): a TRIAL / MDTRIAL routing is **never a copy source**
-  (`Routing.can_be_copied`). Since 2026-11-18 a normal resource only matches normal routings and a
-  trial resource only trial ones (`MaterialRoutings.matching`, `docs/verification.md` H.3).
+- **TRIAL** (decided 2026-11-17, trial resource rule 2026-11-18): a normal resource only matches and
+  copies normal routings, a trial resource (`MDTRIAL`, ...) only trial ones
+  (`MaterialRoutings.matching`, `Routing.can_be_copied_for`, `docs/verification.md` H.3).
 - **Request params** (renamed from "spec" 2026-11-17, to avoid confusion with the OpCenter / TPM
   `Spec` column): `Request` = common columns, `request.params` = what one action needs
-  (`CreateParams`: capacity, cavity, eff, util, sorting, alt BOM; `DeleteParams`: nothing yet).
+  (`CreateParams`: capacity, cavity, eff, util, sorting, alt BOM; `DeleteParams`: sorting;
+  `AssignParams`; `ChangeParams`: before / after values).
 - **CA01 saves without component allocation**: components are their own phase (section 4.1).
 - **A failed step** resets SAP (`/n`, no save), is written as `Failed: ...` and blocks the later
   phases of that row; the file is saved after every row and the run stops if it cannot be saved
@@ -126,57 +127,25 @@ that group + counter in the popup. Reasons:
 | nothing matches | clicks row -1, the run stops | row skipped / warned with a reason, other rows go on |
 | choice between several valid sources | always the first one | only sources that fit the layout; ranked: same resource, newest counter |
 
-What stays the same: status 4, no TRIAL / MDTRIAL, YMHI when sorting. Normally the source is a
+What stays the same: status 4, YMHI when sorting; a normal resource never copies a TRIAL / MDTRIAL
+routing (a trial resource copies only trial ones). Normally the source is a
 routing of the same material; with `refer_material` it is another material's, chosen by the user
 and checked the same way (section 9).
 Risk: Snowflake is ~15 min behind SAP, so a routing changed in the last minutes can be chosen
 wrongly; CA01 fails safely in that case (source not in the popup -> step `Failed`, nothing saved).
 
-### 0.2 Overlap with existing checks (review 2026-11-17)
+### 0.2 Overlap with existing checks
 
-"Which routing does this Excel row mean?" was implemented six times, with different rules
-(`checks/routing_condition.py` removed 2026-12-15, the run does this check while planning):
-
-| Where | Resource matched on | Tool / sorting | TRIAL excluded | Deletion flag |
-|---|---|---|---|---|
-| `checks/routing_condition.py` (removed) | **work center of an operation** (`CRHD.ARBPL`), exact | description contains Tool, WorkCenter, Sorting | no | active wins (SKIP 3) |
-| `checks/operation_values.py` | work center, exact | description contains Tool | no | not read |
-| `checks/delete_status.py` | work center at 0020, exact | - | no | reported |
-| `checks/routings_by_tool.py` | - | description contains Tool | no | - |
-| `checks/production_version.py` (by attributes) | work center set of the version | **PRT** (tool / lubricant assigned to the operation) | no | - |
-| `resolve/routings.py` (first version) | description contains resource | description contains tool / sorting | yes | active wins |
-
-The first version of the resolver was a seventh variant; it now uses the routing condition rule
-(resource = real work center) through the shared entity methods below.
-
-**Progress (2026-11-17):** section 5.5 is built for the first part:
-- the rule now lives once on the entities: `Routing.matches` (= the routing condition rule; since
-  2026-12-15 it matches Resource, Tool and Sorting / Lubricant as work centers of the operation
-  view instead of the description, `docs/verification.md` H.2),
-  `Routing.operation(role)`, `Routing.can_be_copied`, `MaterialRoutings.matching / copy_source /
-  group_size`, `MaterialVersions.on / has / missing / next_number`, `ProductionVersion.text_for`;
-- switched to it: `checks/routing_condition.py` (removed 2026-12-15), `checks/pv_exist.py` (also uses `AltBomChoice`),
-  the planner (`steps/routing.py`), `layouts/select.check_layout_fit`;
-- **before / after on real data**: both checks gave identical output for the same input
-  (8 routing condition rows incl. inactive / not at plant, 4 pv rows incl. ALL BOM / blank group);
-- still own logic, to switch next (each with a before / after run): `checks/operation_values.py`
-(matching + roles: final = PP94 only in both, ZP04 = trial routing, see `docs/operation_values.md` gap 3), `checks/delete_status.py`,
-  `checks/routings_by_tool.py`, `checks/production_version.py` lookups.
-
-Other overlaps:
-- `data/routing.routing_operations` (new) returns a superset of `deleted_status_0020`
-  (`routings_with_resource` is kept as reference only since `checks/routing_condition` was removed, 2026-12-15).
-- `checks/pv_exist` Alt Bom parsing: **done**, uses `AltBomChoice.parse`.
-- Operation roles: `checks/operation_values.pick_operations` (0020 / YMHI / PP94) and
-  `layouts/select.check_layout_fit` (YMHI / PP94) define the same roles in two places (same rules now).
-- Future pv phase must reuse `data/production_version.by_routing` and `data/bom` (not new queries).
+The review table of 2026-11-17 (six matching rules, around the removed
+`checks/routing_condition.py`) moved to `docs/archive.md` "Moved from other docs". Still open:
+`docs/verification.md` Business rules, "Overlap: ... their own matching".
 
 ---
 
 ## 1. The idea in plain words
 
 You give the tool **one Excel file**. Each row is one request: "create this routing", "delete that
-routing", later "change capacity", and so on.
+routing", "change capacity" (change template), and so on.
 
 The tool works in **phases**, always in the same order:
 
@@ -229,7 +198,7 @@ routing run FILE --phase routing                  # only create / change / inact
 routing run FILE --phase components               # only component allocation
 routing run FILE --phase pv                       # only production versions
 routing run FILE --phase routing --phase pv       # several phases
-routing run FILE --only add                       # only rows with Action = Add (also: delete, "assign components")
+routing run FILE --only add                       # only rows with Action = Add (also: delete, "assign components", change)
 routing run FILE --rows 5-12                      # only these Excel rows (for tests)
 ```
 
@@ -237,7 +206,8 @@ Rules:
 - Phases always run in the order of section 1, whatever order you type them in.
 - A row only gets the phases that **apply** to it, e.g. PLT has no component allocation and a
   Delete row has no `components` phase (section 4).
-- A step that already succeeded (its result column says `Done`) is skipped on a rerun.
+- On a rerun a `Done` step is final, a `Skipped` step is planned again, a `Failed` step is retried (7.1).
+- `--phase opc` is accepted but has no steps yet (OpCenter: `routing opc ...`).
 
 ## 3. How data passes between phases
 
@@ -245,14 +215,15 @@ Everything a phase needs about "which routing" is the **routing key**:
 `Material + group + group counter` (e.g. `5013300800 / M5013300 / 34`).
 
 ```
-          Excel row (input)                    Plan sheet / row columns (written)
-          â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€                    â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          Action, Material, Resource,   â”€â”€â–º    plan:    COPY_FROM_GROUP, COPY_FROM_GC, ALT_BOMS, STEPS
-          Tool, Dept, Capacity, Alt Bom,       results: group, group counter      (routing phase)
-          Tool Cavity, Sorting, ...                     RESULT_ROUTING            (routing phase)
-                                                        RESULT_COMPALLOC          (components phase)
-                                                        RESULT_MM02               (pv phase)
-                                                        RESULT_OPC                (opc phase)
+Excel row (input)                    written into the request sheet by the planner / run
+-----------------                    ---------------------------------------------------
+Action, Material, Resource,    -->   planner:  COPY_FROM_PLANNED, ACTIVE_ALT_BOMS, IdealCycleTime (Create rows)
+Tool, Dept, Capacity, Alt Bom,       routing:  group, group counter, RESULT_ROUTING
+Tool Cavity, Sorting, ...            components: RESULT_COMPALLOC
+user only (never written):           pv:       RESULT_MM02
+  refer_material / refer_group /     any row:  RESULT_INPUT (row could not be read)
+  refer_gc, COPY_FROM_GROUP /        sheets:   Plan, Run log
+  COPY_FROM_GC
 ```
 
 Where a phase gets the routing key:
@@ -269,14 +240,14 @@ to Excel after each step.
 
 ## 4. Which steps a row gets
 
-Steps per phase and action (âœ“ = the step applies; conditions in brackets):
+Steps per phase and action (conditions in brackets; opc steps are not built):
 
-| Phase | Create | Delete | Change capacity (later) | Change work center (later) |
+| Phase | Create | Delete | Change (built) | Change work center (later) |
 |---|---|---|---|---|
-| routing | `CreateRouting` (CA01, copy from the same material, or `refer_material`) | `InactivateRouting` (deletion flag + status 1) | `ChangeCapacity` | `ChangeWorkCenter` |
+| routing | `CreateRouting` (CA01, copy from the same material, or `refer_material`) | `InactivateRouting` (deletion flag + status 1) | `ChangeRouting` (CA02, capacity / cavity / ME / MU) | `ChangeWorkCenter` |
 | components | `AllocateComponents` (only some rows, see 4.1) | - | - | - |
 | pv | `CreateProductionVersion` (for the alt BOM, skip if it exists) | `DeleteProductionVersion` | - | `RenameProductionVersion` |
-| opc | `AddTpm`, `AddWorkflow` | `DeleteTpm`, `InactivateWorkflow` | `UpdateTpmCycleTime` | - |
+| opc | `AddTpm`, `AddWorkflow` | `DeleteTpm`, `InactivateWorkflow` | `UpdateTpmCycleTime` (today only reported: `OPC_AFTER_CYCLE_TIME`) | - |
 
 Order inside a run: **all deletes first, then creates** (a resource / tool swap often has both for
 one material). Inside a Delete row: the routing is inactivated first, then its production versions
@@ -288,6 +259,7 @@ the same reason and nothing is opened in SAP):
 | Case | Reason in the result cells | Code |
 |---|---|---|
 | material status starting with **E** (E1, E2, E3, ...) | `material status E3 (not active in this plant)` | `pipelines/run.skip_reason` |
+| Add row identical to an earlier Add row (material, Resource, Tool, Sorting/ Lubricant) | `same request as row N` | `pipelines/run.duplicate_reasons` |
 | Add, material has **no task list** and no `refer_*` | `no task list - fill refer_material / refer_group / refer_gc` | `steps/routing.NO_TASK_LIST`, later steps via `production_version.no_routing_reason` |
 
 Other skips stop only the routing step. The later steps then either work on the existing routing
@@ -325,7 +297,7 @@ Visual view of the same tree: [`structure.html`](structure.html).
 
 ```
 src/routing/
-  cli.py                        routing run | check | opc | list
+  cli.py                        routing run | import-change | run-change | change-template | check | opc | list
   core/                         existing: config, Snowflake / SQL Server, Excel helpers
   data/                         existing: SQL only (Snowflake); + material.py (MARC status)
   checks/                       existing: stand-alone checks (still usable on their own)
@@ -334,7 +306,7 @@ src/routing/
   model/            new         plain data, no SAP, no Snowflake (section 5.1)
     enums.py                    Action, Dept, OperationRole, Status, PHASES
     entities.py                 what exists in SAP: RoutingKey, Routing, Operation, ProductionVersion,
-                                MaterialRoutings, MaterialVersions + the shared rules (section 5.5)
+                                MaterialRoutings, MaterialVersions + the shared rules (section 6.1)
     requests.py                 what the user asks, one per Excel row: Request + CreateParams, AltBomChoice
     result.py                   StepResult
     row_state.py                RowState: request + plan + results
@@ -357,11 +329,11 @@ src/routing/
   resolve/          new         Snowflake rows -> entities (uses data/)
     routings.py                 load / load_versions / load_alt_boms -> MaterialRoutings, MaterialVersions,
                                 active alt BOM numbers (data/bom.alt_bom_numbers); copy source, routing
-                                key and existing versions are entity methods (5.5)
+                                key and existing versions are entity methods (6.1)
 
   steps/            new         one class per SAP / file action: plan() + run()
     base.py                     Step interface, Context (Snowflake + SAP session, caches)
-    routing.py                  CreateRouting, InactivateRouting
+    routing.py                  CreateRouting, InactivateRouting, ChangeRouting
     components.py               AllocateComponents
     production_version.py       CreateProductionVersion, DeleteProductionVersion
 
@@ -374,7 +346,7 @@ src/routing/
   (planned) departments.py      DEPARTMENTS: per Dept its layouts + OpCenter rules (section 5.3)
   (planned) opc/rules.py        OpCenter rules per department (moved out of add_tpm.py)
   (planned) steps/opc.py        AddTpm, AddWorkflow, DeleteTpm, InactivateWorkflow (wrap opc/)
-  (planned) steps/routing.py    + ChangeCapacity, ChangeWorkCenter
+  (planned) steps/routing.py    + ChangeWorkCenter (ChangeRouting for capacity is built)
 ```
 
 Import rule (as today, downward only):
@@ -388,7 +360,7 @@ is **copied** into `sap/` (section 5.4), not moved and not imported.
 
 | Kind | Answers | Examples | Changes during a run? |
 |---|---|---|---|
-| **Request** | what does the user want? (one per Excel row) | `Request(action=Create, spec=CreateParams(...))` | no (frozen) |
+| **Request** | what does the user want? (one per Excel row) | `Request(action=Action.CREATE ("Add"), params=CreateParams(...))` | no (frozen) |
 | **Entity** | what exists in SAP? | `Routing`, `Operation`, `ProductionVersion`, `RoutingKey` | no; read from Snowflake or the SAP screen |
 | **Result** | what happened? | `StepResult(Done, "0006 (B2)")` | one per step |
 
@@ -403,10 +375,11 @@ becomes the entity (same fields: material, group, counter, description, alt BOM,
 `status` / `message` move to `StepResult`, and counts like `unassigned` move to the plan of the
 step that needs them. That keeps entities reusable by checks, steps and the OpCenter side.
 
-Per action, only what differs is a separate class (a **spec**): `CreateParams` (capacity, cavity,
-eff, util, sorting, alt BOM), `DeleteParams`, later `ChangeCapacityParams` (capacity after),
-`ChangeWorkCenterParams` (resource before / after), `RenameParams`. The common part (row, action,
-material, dept, resource, tool) is in `Request`. A new action = one new spec + its steps.
+Per action, only what differs is a separate class (the **params**): `CreateParams` (capacity, cavity,
+eff, util, sorting, alt BOM), `DeleteParams` (sorting), `AssignParams`, `ChangeParams` (Before / After
+values, built), later `ChangeWorkCenterParams` (resource before / after), `RenameParams`. The common
+part (row, action, material, dept, resource, tool, key, copy source) is in `Request`. A new action =
+one new params class + its steps.
 
 ### 5.2 Production workflow types (layouts): a mapping, yes
 
@@ -414,7 +387,7 @@ The operation overview differs per department because the production workflow di
 department can have more than one (MD without / with sorting today; more may exist). So the key
 of the mapping is the **workflow type**, not the department:
 
-| Layout id | Used when | Operations (role per overview row, from `uipath_flows.md` 4.2, to be confirmed) |
+| Layout id | Used when | Operations (roles; rows as in SAP: `docs/operation_layouts.md`, as typed: `docs/verification.md` I.2) |
 |---|---|---|
 | `AS` | Dept AS | production |
 | `PLT` | Dept PLT | production (no component allocation) |
@@ -431,7 +404,7 @@ ask the layout: `layout.row(OperationRole.PRODUCTION)`. Then:
 - change work center sets the work center of `PRODUCTION`,
 with **one** table to fix when a screen differs.
 
-`layout_for(request, copy_source)` picks the layout: the department + request features
+`layout_for(request)` picks the layout: the department + request features
 (sorting given). Because CA01 copies an existing routing, the planner also checks that the copy
 source has the operations the layout expects (from Snowflake `PLPO`) and writes a warning to the
 Plan sheet if not, before SAP is touched. A new workflow type = one new entry in `LAYOUTS`
@@ -443,7 +416,7 @@ The copy-source check is **agreed** (2026-11-17).
 
 Departments also differ in OpCenter (`docs/opc.md`, `add_tpm.py`): ideal cycle time is
 MD = capacity x efficiency, AS = capacity x utilization, STP / PLT = capacity x efficiency x
-utilization (tool given -> lookup file, tool blank -> Excel); sorting / lubricant rows have their
+utilization (tool given -> Excel, tool blank -> work center lookup, CRHD); sorting / lubricant rows have their
 own cycle time and Spec rule.
 
 SAP screen layout and OpCenter rules change for different reasons, so they live in different
@@ -503,88 +476,10 @@ Rules for the copy:
 - `SAP_automation` stays as it is; once the routing run replaces it for CA02 / MM02 work, its copies
   can be retired (open point, section 9).
 
-### 5.5 Entities with behaviour + one shared matcher (first part built, see 0.2)
+### 5.5 Entities with behaviour + one shared matcher
 
-Today `Routing` / `ProductionVersion` are plain data and the rules about them are free functions
-spread over `resolve/`, `layouts/select.py` and five checks (section 0.2). Proposal: put each rule
-on the class it is about, once, and let checks, planner and steps call the same method.
-
-```python
-# model/entities.py
-@dataclass(frozen=True)
-class Routing:
-    key: RoutingKey
-    description: str = ""
-    status: str = ""
-    deleted: bool = False
-    operations: tuple[Operation, ...] = ()
-
-    @property
-    def is_trial(self) -> bool: ...            # "TRIAL" in description (covers MDTRIAL)
-    @property
-    def is_production(self) -> bool: ...       # status 4, not deleted, not trial -> may be copied
-
-    def matches(self, resource, tool="", sorting="") -> bool:
-        """THE rule (2026-12-15): resource, tool and sorting are work centers somewhere in the
-        operation view (main + sub-operations); exact_sorting: blank sorting = no sorting step."""
-
-    def operation(self, role: OperationRole) -> Operation | None:
-        """THE role rule (from checks/operation_values): production 0020, sorting YMHI after it,
-        final PP94 = last operation (ZP04 = trial routing, never final)."""
-
-    def fits(self, layout) -> list[str]:        # today: layouts.select.check_layout_fit
-        ...
-
-
-@dataclass(frozen=True)
-class MaterialRoutings:                         # all routings of one material (from Snowflake)
-    material: str
-    routings: tuple[Routing, ...]
-
-    def matching(self, resource, tool="", sorting="") -> list[Routing]: ...   # active first, newest first
-    def group_size(self, group) -> int: ...
-    def copy_source(self, request, layout) -> Routing | None: ...
-
-
-@dataclass(frozen=True)
-class ProductionVersion:
-    material: str
-    version: str
-    routing: RoutingKey
-    alt_bom: int
-    text: str = ""
-    locked: bool = False
-
-    @staticmethod
-    def text_for(routing: Routing, alt_bom: int, bom_suffix=True) -> str: ...   # "<description> B<n>" (STP: no B<n>), 40-char check
-
-
-@dataclass(frozen=True)
-class MaterialVersions:                         # all production versions of one material
-    material: str
-    versions: tuple[ProductionVersion, ...]
-
-    def on(self, key: RoutingKey) -> list[ProductionVersion]: ...
-    def has(self, key, alt_bom) -> bool: ...                   # today: checks/pv_exist
-    def missing(self, key, alt_boms) -> list[int]: ...         # ALL BOM concern (production_version.md)
-    def next_number(self) -> str: ...                          # max below 5000 + 1, "0000" format
-```
-
-Who uses what afterwards:
-
-| Rule | Method | Used by |
-|---|---|---|
-| which routing a row means | `MaterialRoutings.matching` / `Routing.matches` | operation_values, delete_status, planner (create / delete) |
-| operation roles | `Routing.operation(role)` | operation_values, `Routing.fits`, later change capacity |
-| copy source | `MaterialRoutings.copy_source` | CreateRouting |
-| version exists / missing | `MaterialVersions.has` / `missing` | pv_exist, CreateProductionVersion |
-| Alt Bom parsing | `AltBomChoice.parse` | requests, pv_exist |
-
-Checks keep their pandas input / output (Excel columns stay the same); only the decision inside
-moves to the entity. Each check is changed with a before / after run on the same file.
-Decided: TRIAL is excluded as copy source only, not from matching (section 0).
-
-Built differently from the sketch above: `Routing.fits(layout)` stays in
+Built differently from the first sketch (sketch moved to `docs/archive.md`), see 6.1:
+`Routing.fits(layout)` stays in
 `layouts/select.check_layout_fit` (model must not import layouts); `MaterialRoutings.copy_source`
 takes a `fits` function instead of the layout. `OperationValue` (the to-type list) moved from
 `model/entities.py` to `layouts/select.py`, because it is not something that exists in SAP.
@@ -602,34 +497,41 @@ class Action(str, Enum):
     CREATE = "Add"                  # file wording; "Create" accepted as an alias
     DELETE = "Delete"
     ASSIGN = "Assign Components"    # existing routing (UiPath main_bom_assignment)
-    # later: CHANGE_CAPACITY, CHANGE_WORK_CENTER, RENAME
+    CHANGE = "Change"               # existing routing: new capacity / cavity / eff / util (change template)
+    # later: CHANGE_WORK_CENTER, RENAME
 
 class Dept(str, Enum):        MD, AS, PLT, STP
 class OperationRole(str, Enum): PRODUCTION, TOOL, SORTING, FINAL   # same vocabulary as checks/operation_values
 class Status(str, Enum):      DONE, SKIPPED, FAILED
 PHASES = ("routing", "components", "pv", "opc")
 
-# model/entities.py - what exists in SAP (Snowflake or the SAP screen) + the shared rules (5.5)
+# model/entities.py - what exists in SAP (Snowflake or the SAP screen) + the shared rules
 RoutingKey(material, group, counter)
-Operation(number, control_key, work_center, base_quantity)
+Operation(number, control_key, work_center, base_quantity, parent)   # parent = main operation of a sub-operation, "" = main
 Routing(key, description, status, deleted, operations)
-    .matches(resource, *texts)    .operation(role)    .has_sorting    .is_trial    .can_be_copied_for(resource)
+    .matches(resource, tool="", sorting="", exact_sorting=False)    .operation(role)    .overview()
+    .all_work_centers()    .has_sorting    .is_trial    .can_be_copied_for(resource)
 MaterialRoutings(material, routings)
-    .get(key)    .matching(resource, *texts)    .copy_source(fits, resource, needs_sorting, sorting)    .group_size(group)
+    .get(key)    .matching(resource, tool="", sorting="", exact_sorting=False)
+    .copy_source(fits, resource="", needs_sorting=False, sorting="")    .group_size(group)
+RoutingValues(capacity, tool_cavity, efficiency, utilization, sorting_qty, final_qty)   # Change: current PLPO values
+new_group_for(dept, material)
 ProductionVersion(material, version, routing, alt_bom, text, locked)    .text_for(routing, alt_bom)
 MaterialVersions(material, versions)    .on(key)    .has(key, alt_bom)    .missing(key, alt_boms)    .next_number()
 
 # model/requests.py - one Request per Excel row; one params class per action
 AltBomChoice(all, number)                              .parse("ALL BOM" | "2" | "B2" | blank -> 1)
 CreateParams(capacity, tool_cavity, efficiency, utilization, sorting, sorting_capacity, alt_bom, assign_components)
-DeleteParams()
+DeleteParams(sorting)
 AssignParams(sorting, alt_bom, assign_components)
-Request(excel_row, action, dept, material, resource, tool, key, copy_from, params)
+ChangeParams(before, after, after_resource, after_tool, unit_is_shot, sorting)   # before / after: ChangeValues
+Request(excel_row, action, dept, material, resource, tool, key, copy_from, copy_from_material, params)
 request_from_row(excel_row, values) -> Request          # InputError -> RESULT_INPUT
 ```
 
-Differences from the design: `Action.ASSIGN` + `AssignParams` added (2026-11-18); `Request.copy_from`
-(the `COPY_FROM_GROUP` / `_GC` override); the matching / copy-source rules are entity methods instead
+Differences from the design: `Action.ASSIGN` + `AssignParams` added (2026-11-18), `Action.CHANGE` +
+`ChangeParams` (2026-12-02); `Request.copy_from` / `copy_from_material` (`refer_*`, or the older
+`COPY_FROM_GROUP` / `_GC` override); the matching / copy-source rules are entity methods instead
 of separate `resolve/` modules.
 
 ### 6.2 `model/row_state.py` - what flows through the phases
@@ -654,7 +556,7 @@ class RowState:
     plan: Plan
     key: RoutingKey | None                   # target routing: file, Snowflake or SAP screen
     results: dict[str, StepResult]           # step name -> result
-    def done(step_name) -> bool              # Done or Skipped
+    def done(step_name) -> bool              # has a result; on a new run only Done results are kept
     def has_failed() -> bool
 ```
 
@@ -670,7 +572,8 @@ class Step:
 
 class Context:     # shared resources of one run; Snowflake and SAP opened only when first used
     sf, sap                                   # sap raises in --dry-run
-    routings(material), versions(material), alt_boms(material), material_status(material)   # cached
+    routings(material), versions(material), alt_boms(material), material_status(material),
+    routing_values(material)                  # cached; routing_values = current PLPO values for Change rows
 ```
 
 ### 6.4 A step, e.g. `steps/production_version.py`
@@ -699,6 +602,7 @@ RECIPES = {
     Action.CREATE: [CreateRouting(), AllocateComponents(), CreateProductionVersion()],
     Action.DELETE: [InactivateRouting(), DeleteProductionVersion()],
     Action.ASSIGN: [AllocateComponents()],
+    Action.CHANGE: [ChangeRouting()],          # routing only; OpCenter cycle time is reported, not uploaded
 }   # opc steps (AddTpm, AddWorkflow, DeleteTpm, InactivateWorkflow): not built
 
 def steps_for(row, phases=PHASES, recipes=RECIPES) -> list[Step]   # phase order, --phase, Step.applies()
@@ -716,7 +620,7 @@ OperationSlot(role, row, work_center="keep", base_qty=None, details=())
     # "sorting_capacity" | None; details: ((field, formula), ...), fields: op_text, base_qty, cavity,
     # efficiency, utilization, setup
 OperationLayout(id, description, slots, allocate_components=True, verified=False)
-    .slot(role)    .roles()    .slots_with_capacity()          # the last one for a future ChangeCapacity
+    .slot(role)    .roles()    .slots_with_capacity()
 LAYOUTS = {"AS", "PLT" (no components), "STP", "MD", "MD_SORTING"}   # rows: verification.md I.2
 
 # layouts/select.py
@@ -736,8 +640,12 @@ fields carry their formula.
 def run(path, phases=PHASES, only=None, rows=None, dry_run=False, slow=False, sheet=None) -> RunSummary:
     book = RequestWorkbook(path, sheet)              # input rows + previous RESULT_ columns
     states, invalid = parse_rows(book.rows(), only, rows)   # deletes first
-    plan_rows(states, ctx, phases)                   # Snowflake only; E3 material -> every step skipped
-    book.write_plan(states, invalid)                 # Plan sheet
+    # previous results: Done kept (final), Skipped dropped (planned again), Failed kept (retried)
+    plan_rows(states, ctx, phases)                   # Snowflake only; any E material status or a
+                                                     # duplicate Add row -> every step skipped
+    book.write_plan(states, invalid)                 # Plan sheet + COPY_FROM_PLANNED
+    book.write_alt_boms(states, ctx)                 # ACTIVE_ALT_BOMS, every row (also --dry-run)
+    write_create_cycle_times(book, requests)         # IdealCycleTime on Create rows (also --dry-run)
     if not dry_run:
         execute(states, book, ctx, summary, phases)  # phase by phase, all rows; save after every row
 
@@ -757,7 +665,7 @@ creates, then MM02 for all versions), which is faster and mirrors how UiPath is 
 ```python
 run.add_argument("file", nargs="?")
 run.add_argument("--phase", action="append", choices=PHASES)
-run.add_argument("--only", choices=[a.value.lower() for a in Action])    # add | delete | "assign components"
+run.add_argument("--only", choices=[a.value.lower() for a in Action])    # add | delete | "assign components" | change
 run.add_argument("--rows")                                               # 5-12 or 5,7,9
 run.add_argument("--dry-run", action="store_true")
 run.add_argument("--slow", action="store_true")
@@ -782,7 +690,7 @@ Written back:
 | `COPY_FROM_PLANNED` (information only) | planner: the routing chosen to copy, `<material> G/C description` when it is another material's; the user overrides with `refer_material` / `refer_group` / `refer_gc` (or the older `COPY_FROM_GROUP` / `COPY_FROM_GC`), never written by the tool |
 | `RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02` (`Done` / `Skipped: ...` / `Failed: ...`), `RESULT_INPUT` | each step, see 7.1 |
 | sheet **Plan** | planner, one row per request + its planned steps |
-| sheet **Run log** | runner, one row per step run: time, row, step, status, message (the full text: SAP status bar, per-operation counts, notes) |
+| sheet **Run log** | runner, one row per step run: time, Excel row, material, step, status, message (the full text: SAP status bar, per-operation counts, notes) |
 
 ### 7.1 Progress and resume (replaces UiPath's `progress` column)
 
@@ -792,14 +700,13 @@ everywhere, and does **not read the old `progress` column** (decided 2026-11-18)
 
 | Column | Step(s) | Filled for Action |
 |---|---|---|
-| `RESULT_ROUTING` | CA01 create routing (`CreateRouting`) / CA02 deletion flag + status 1 (`InactivateRouting`) | Add / Delete |
+| `RESULT_ROUTING` | CA01 create routing (`CreateRouting`) / CA02 deletion flag + status 1 (`InactivateRouting`) / CA02 new capacity (`ChangeRouting`) | Add / Delete / Change |
 | `RESULT_COMPALLOC` | CA02 component allocation (`AllocateComponents`) | Add (not PLT), Assign Components |
 | `RESULT_MM02` | MM02 production versions created (`CreateProductionVersion`) / deleted (`DeleteProductionVersion`) | Add / Delete |
 | `RESULT_INPUT` | row could not be read (unknown Action, Capacity missing, ...) - nothing runs for it | any |
-| (later) `RESULT_OPC` | OpCenter TPM / workflow files | Add / Delete |
 
-A row has one Action, so Add and Delete share `RESULT_ROUTING` and `RESULT_MM02`. Mapping in
-code: `pipelines/workbook.RESULT_COLUMNS`. Example after an Add row:
+A row has one Action, so Add and Delete share `RESULT_ROUTING` and `RESULT_MM02` (re-using an Add
+row for Delete: `docs/verification.md` H.5). Mapping in code: `pipelines/workbook.RESULT_COLUMNS`. Example after an Add row:
 
 | RESULT_ROUTING | RESULT_COMPALLOC | RESULT_MM02 |
 |---|---|---|
@@ -812,7 +719,7 @@ when SAP warned. Skips and failures keep their reason. The full text is in the R
 
 | Status in a result column | Meaning | On a rerun |
 |---|---|---|
-| `Done` (+ detail, e.g. `Done: 0006 (B2)`) | step finished in SAP / file | skipped |
+| `Done` (+ detail, e.g. `Done: 0006 (B2)`) | step finished in SAP / file | final: not run again |
 | `Skipped: <reason>` (e.g. `Skipped: routing not found`, `Skipped: material status E3 (not active in this plant)`) | nothing to do with the current input | **planned again** (decided 2026-12-16): same input -> same skip, SAP not opened; fixed input (refer_*, group / group counter, Tool, ...) -> runs |
 | `Failed: <message>` | error, SAP status bar text included | **run again** |
 | blank | not run yet | run |
@@ -856,26 +763,18 @@ Differences from UiPath, on purpose:
 - the UiPath `progress` column is left as it is and ignored; rows already done by UiPath are
   recognised by the planner instead ("routing already exists", "versions exist").
 
-## 8. Build order (status 2026-11-19)
+## 8. Build order
 
-| # | Step | State |
-|---|---|---|
-| 1 | `model/`, `pipelines/` (run, recipes, workbook) with fake steps; `--dry-run` end to end | done |
-| 2 | `sap/session.py` + `screens/mm02.py` + production version steps | done; create run live, delete fix (row by cursor) not run live yet |
-| 3 | `screens/ca02.py` + `components.py` + `AllocateComponents`, `InactivateRouting` | done, run live |
-| 4 | `layouts/` + `screens/ca01.py` + `operations.py` + `CreateRouting` | done; AS, PLT, STP, MD run live, layouts not marked verified; C_AUTO assembly layout open |
-| 5 | `opc` steps wrapping the existing generators | not built (run `routing opc ...` separately) |
-| 6 | Later: change capacity / work center, rename, new BOM for plating (`CreateBom`, CS01, 4.1) | backlog |
-
-Open items per step: `docs/verification.md` (the only checklist).
+The build order of 2026-11-19 moved to `docs/archive.md` (history). Current state: section 0;
+open items: `docs/verification.md` (the only checklist).
 
 ## 9. Open points
 
-### Copy from another material (user idea 2026-11-17; decided and built 2026-12-15, SAP screen not run yet)
+### Copy from another material
 
-**Status 2026-12-15:** analysis, database numbers and the decision below; built (planner, CA01, tests,
-dry run on Snowflake), not run on a real SAP screen yet. Open live checks are in
-`docs/verification.md` (Business rules).
+User idea 2026-11-17; decided and built 2026-12-15 (planner, CA01, tests, dry run on Snowflake);
+**checked on a real SAP screen by the user 2026-12-16** (`docs/verification.md` Business rules).
+This section is the main description; README and verification.md only link here.
 
 #### How "no task list" is seen today
 
@@ -894,75 +793,17 @@ deletion flag" instead of creating a second one.
 | `SQL_ROUTING_OPERATIONS` | planner (`ctx.routings`) | no live header (left joins: a header without operations still counts) |
 | `SQL_WORK_CENTERS_0020`, `SQL_DELETED_STATUS_0020`, `SQL_GROUP_COUNTERS` | checks, opc | not for this decision (they need operation 0020, a material status or a group counter) |
 
-`CreateRouting.plan` (`steps/routing.py`): no routing -> `routings.copy_source(...)` is `None` ->
-skip `no normal (not TRIAL) routing of this material to copy from ... (status 4, not flagged, layout X)`.
-**That message is also given when the material has routings but none can be copied** (only trial,
-wrong layout, wrong sorting shape, not status 4), so today "no task list at all" and "none
-suitable" cannot be told apart.
+`CreateRouting.plan` (`steps/routing.py`) tells the two cases apart: the material has **no routing
+at all** and no `refer_*` -> its own skip text `NO_TASK_LIST` (`no task list - fill refer_material /
+refer_group / refer_gc`, whole row); it has routings but **none can be copied** (only trial, wrong
+layout, wrong sorting shape, not status 4) -> `no normal (not TRIAL) routing of this material to copy
+from ... (status 4, not flagged, layout X)` (`no trial routing ...` for a trial resource).
 
-#### The states (database check 2026-12-15, plant 1901)
-
-Materials with a `MARC` row at 1901, not flagged for deletion (`LVORM` blank):
-
-| # | State | Materials | Of them status E3 |
-|---|---|---|---|
-| 1 | No `MAPL` row at all | 21,679 | 319 |
-| 2 | `MAPL` row, but no live routing header (all deleted or removed) | 94 | 2 |
-| 3 | Only deletion-flagged routings | 697 | 615 |
-| 4 | Active routings, none with status 4 | 1 | 0 |
-| 5 | Has an active status-4 routing | 5,548 | 20 |
-
-States 1 and 2 are the "no task list" cases; 3 and 4 have routings but nothing to copy; 5 is normal.
-Most of state 1 are materials that never get a routing (raw materials, ...). Narrowed to materials
-with an **active BOM** (`MAST` usage 1 + `STKO` status 01), not E3, no live routing: **357**
-(202 HALB, 155 FERT, the ones that realistically need a task list). Examples: 5052200400,
-5051574000, 5041766001 (state 1, no `MAPL` rows); 5052784070, 5052781533 (state 2, links exist but
-the headers are gone).
-
-SQL used (state per material at plant 1901; run it again to refresh the numbers). Tested 2026-12-15,
-it gives the table above; the last column adds the "active BOM" narrowing (states 1 + 2: 297 + 60 =
-357). To list the materials instead of counting, drop the `GROUP BY` and select `b.MATNR`, `b.MTART`,
-`b.MMSTA`, the state and `bm.MATNR IS NOT NULL` (`MTART` = `HALB` / `FERT`):
-
-```sql
-WITH base AS (                                  -- every material of the plant, not flagged for deletion
-  SELECT c.MATNR, c.MMSTA, ma.MTART
-  FROM MLX_DATALAKE.MLX_SAP_ECC.MARC c
-  LEFT JOIN MLX_DATALAKE.MLX_SAP_ECC.MARA ma ON ma.MATNR = c.MATNR AND ma.DW_SOFT_DELETE_FLAG = 0
-  WHERE c.WERKS = '1901' AND c.DW_SOFT_DELETE_FLAG = 0 AND TRIM(c.LVORM) = ''
-), links AS (                                   -- per material: its task list links and header counts
-  SELECT mp.MATNR,
-         SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL, 1, 0)) AS live_headers,
-         SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='', 1, 0)) AS active_headers,
-         SUM(IFF(mp.LOEKZ=' ' AND pk.PLNNR IS NOT NULL AND TRIM(pk.DELKZ)='' AND pk.STATU='4', 1, 0)) AS status4_active
-  FROM MLX_DATALAKE.MLX_SAP_ECC.MAPL mp
-  LEFT JOIN MLX_DATALAKE.MLX_SAP_ECC.PLKO pk
-    ON pk.MANDT = mp.MANDT AND pk.PLNTY = mp.PLNTY AND pk.PLNNR = mp.PLNNR AND pk.PLNAL = mp.PLNAL
-   AND pk.LOEKZ = ' ' AND pk.DW_SOFT_DELETE_FLAG = 0
-  WHERE mp.WERKS = '1901' AND mp.PLNTY = 'N' AND mp.DW_SOFT_DELETE_FLAG = 0
-  GROUP BY mp.MATNR
-), bom AS (                                     -- materials with an active BOM (usage 1, status 01)
-  SELECT DISTINCT m.MATNR
-  FROM MLX_DATALAKE.MLX_SAP_ECC.MAST m
-  JOIN MLX_DATALAKE.MLX_SAP_ECC.STKO s
-    ON s.STLNR = m.STLNR AND s.STLAL = m.STLAL AND s.DW_SOFT_DELETE_FLAG = 0 AND s.STLST = '01'
-  WHERE m.WERKS = '1901' AND m.STLAN = '1' AND m.DW_SOFT_DELETE_FLAG = 0
-)
-SELECT CASE WHEN l.MATNR IS NULL THEN 1          -- no MAPL row at all
-            WHEN l.live_headers = 0 THEN 2       -- MAPL row, no live routing header
-            WHEN l.active_headers = 0 THEN 3     -- only deletion-flagged routings
-            WHEN l.status4_active = 0 THEN 4     -- active routings, none status 4
-            ELSE 5 END AS state,                 -- has an active status-4 routing
-       COUNT(*) AS materials,
-       COUNT_IF(b.MMSTA = 'E3') AS status_e3,
-       COUNT_IF(bm.MATNR IS NOT NULL AND b.MMSTA <> 'E3') AS with_active_bom_not_e3
-FROM base b
-LEFT JOIN links l ON l.MATNR = b.MATNR
-LEFT JOIN bom bm ON bm.MATNR = b.MATNR
-GROUP BY 1 ORDER BY 1
-```
-
-The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_ROUTING_OPERATIONS`); the one above is for analysis only.
+The one-off database counts of 2026-12-15 (materials per "task list" state at plant 1901) and the
+analysis SQL moved to `docs/archive.md`. States used below: 1 = no `MAPL` row, 2 = `MAPL` link but no
+live routing header (1 + 2 = "no task list"); 3 = only deletion-flagged routings; 4 = active routings,
+none status 4; 5 = normal. The queries the planner uses are in `src/routing/data/routing.py`
+(`SQL_ROUTING_OPERATIONS`).
 
 #### Decision: the copy source from another material is always keyed in by hand (2026-12-15, built)
 
@@ -1030,9 +871,9 @@ another material). Tests: `tests/test_routing_run.py` "copy from another materia
 data (2026-12-15, 5052200400, no task list): without `refer_*` the whole row skipped; with
 `refer_material` 5051096089 the planner picked `5051096089 M0510960/12`, new group `M5052200`.
 
-Still to check on a real SAP screen (`docs/verification.md`):
-- CA01 accepts the group typed in `ctxt[5]` and shows **no** "Entry Option: Group" popup for a
-  material without a task list; what happens when that group already exists for other materials;
+Checked on a real SAP screen by the user 2026-12-16 (the copy-from-another-material flow):
+- CA01 accepts the group typed in `ctxt[5]` and shows no "Entry Option: Group" popup for a material
+  without a task list;
 - with another source material, "Select Object to be Copied" and the copy list 2120 appear as for
   the same material;
 - the BOM popup ("Choose Alternative BOM") is the **row** material's.
@@ -1040,34 +881,78 @@ Still to check on a real SAP screen (`docs/verification.md`):
 States 3 and 4 (only flagged / no status 4) are not "no task list": they stay a skip with their own
 reason; reactivating a flagged routing is a manual step (untick the deletion flag).
 
-**Rule: no task list = skip the whole row, not only the routing (decided 2026-12-15, built).** A Create
-row for a material with no task list, and no `refer_*` to copy from, must not run anything else:
-no routing, no component allocation, no production version, and no OpCenter file lines later (they need
-the group / group counter that does not exist). Each step shows `Skipped` with the same reason in its
-own result column (`RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02`), so the row is visible in the
-results and nothing is half done.
-
-Built: `CreateRouting.plan` sets `NO_TASK_LIST` (`no task list - fill refer_material / refer_group /
-refer_gc`); `AllocateComponents` and `CreateProductionVersion` already skip for "no routing"
-(`target_routing` is `None`, `CreateRouting` skipped) and now reuse that reason
-(`production_version.no_routing_reason`) instead of `no routing to allocate components to` /
-`no routing to attach the version to`. It is a check at planning time (Snowflake only); nothing is
-tried in SAP. With `refer_*` filled and valid, the row is no longer a no-task-list case and all steps
+**No task list = skip the whole row** (decided 2026-12-15, built): no routing, no component
+allocation, no production version (no OpCenter lines later either); every step shows the same
+`NO_TASK_LIST` reason. Rule and code: section 4 "Whole-row skips". With valid `refer_*` all steps
 run as for any Create.
 
 SAP UI elements involved are logged in `docs/uipath/ui_elements.md` (section 3.1: copy-from
 `tbar[1]/btn[5]`, copy dialog, popups 2110 / 2120, new-group field `ctxt[5]`; section 4: `ctxt[5]`
 as used by the Python version).
 
-Origin: user idea of 2026-11-17 ("the copy-source override should also cover a routing of another
-material, e.g. when the material has no task list yet"). Its open questions are answered above:
-source keyed in by hand (`refer_*`, no automatic pick), new group = Dept letter + first 7 characters,
-target group = the row material's own, the copied routing gets the same structure checks.
-
 ### Backlog: side requests on top of the backbone (decided 2026-11-18)
 
 Not frequent; developed later, only if needed, on top of the backbone (Create / Delete / Assign
 Components + pv + opc). Nothing in the backbone has to change for them.
+
+#### Create routing "same info" (UiPath `add_routing/create_routing_sameinfo`)
+
+Status: **backlog, not in the code** (a first draft was removed again on 2026-11-18 to keep the
+backbone clean).
+
+What UiPath does: another routing like the one the resource already has, **keeping its tool**.
+Excel: Material, Resource, Capacity (no Tool). CA01 copy (same helpers as Create), alt BOM row 0,
+header: read group / counter, status 4; operation overview: work center row 2 = Resource, **read the
+tool from row 3**, Header (F5) -> description `Resource - Material - <tool>`, Operations; base quantity
+= Capacity on rows 1 and 2; CompAlloc: first component -> 0020; save.
+
+Design when it is picked up (reuses the backbone, no new SAP screens):
+
+| Part | How |
+|---|---|
+| Input | Create row + opt-in column `Same Info` = Yes (not automatic on a blank Tool: a forgotten Tool would silently copy another routing's tool) |
+| Layout | new `LAYOUTS["SAMEINFO"]`: production row 2 = Resource + Capacity, tool row 3 kept, row 1 Capacity; flag "tool from copy" |
+| Plan | skip the "routing already exists" check (a routing with the resource always exists); copy source = newest status-4 routing with the Resource as work center, or COPY_FROM_GROUP / _GC; warn when several qualify; skip when none |
+| Run | `fill_header` without description -> set work centers -> read tool at row 3 -> Header (F5), type description, Operations -> base quantities -> save |
+| Components / pv / opc | normal `AllocateComponents` rule (not UiPath's "first component to 0020"), versions from the new description |
+| Verify | layout rows (rows 1 / 2 come from the XAML only), description length (only known after the tool is read), pv rerun within the ~15 min Snowflake lag cannot rebuild the description |
+
+#### Change resource (UiPath `production_version/change_resource`)
+
+A resource change is not one edit. It touches four places:
+
+| Where | What changes | Today in UiPath |
+|---|---|---|
+| CA02 operation overview | work center of the production operation (old resource -> new) | not done (`change_wc_sap` is separate, not run) |
+| CA02 header | routing description `<old resource> - ...` -> `<new resource> - ...` | not done |
+| MM02 production versions | version text `<old resource> - <tool> B<n>` -> new resource | `change_resource`: overwrites the text, drops ` B<n>`, no not-found check |
+| OpCenter | TPM / workflow names with the old resource: delete old, add new | not done |
+
+Editing all four in place means a new CA02 change flow, a MM02 text edit, and keeping routing,
+versions and OpCenter names in step - complex, with many half-done states to resume from.
+
+**Preferred approach: delete old + create new** with the steps that already exist:
+
+| Excel row | Action | Steps it runs |
+|---|---|---|
+| 1 | `Delete`, old Resource (+ Tool, or group / group counter) | `InactivateRouting` (deletion flag + status 1), `DeleteProductionVersion`, opc: delete old TPM / workflow |
+| 2 | `Create`, new Resource, same Tool, capacity etc. | `CreateRouting` (copy, status 4), `AllocateComponents`, `CreateProductionVersion`, opc: add new TPM / workflow |
+
+Why: no new SAP screens or edit logic; names in routing, versions and OpCenter are consistent by
+construction (all built from the new resource); resume / logging work as for any Create and Delete;
+the old routing stays in SAP as inactive (deletion flag, reactivatable) for history.
+
+To decide when it is picked up:
+- a convenience action `Change Resource` (columns `Resource before` / `Resource after`) that the
+  planner expands into the Delete + Create pair, or just two rows written by the user;
+- order: deletes run first today (`parse_rows`), so the old routing is inactive before the new one
+  is copied - the copy source must then be another active routing (planner picks it, or
+  `COPY_FROM_GROUP` / `_GC`), or the order must be Create first, Delete second for this pair;
+- the new production version numbers differ from the old ones (new versions, not renamed) -
+  check that nothing downstream depends on the old version numbers.
+
+Restored 2026-12-16 (dropped by mistake in commit 49faeb9). The resource / tool change on a
+change row is the same case: `ChangeRouting` skips it (`docs/verification.md` Business rules).
 
 ### Other open points
 

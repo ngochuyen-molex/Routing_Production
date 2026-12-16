@@ -394,19 +394,7 @@ OpCenter side: **not in the UiPath project** (no TPM / workflow steps in any XAM
 | `change_wc_sap` | `change_wc.xlsx`: Material, Resource before / after, Tool | find routing (**invoke path `delete_routing\choose_routing.xaml` does not exist** -> fails); WC row 1 = Resource after (plating); open row 2 col 6 details, copy WC text into op text; Header; description = `Resource after - Material - Tool`; Save |
 
 
-## 8. Mapping to the Python design (input for the planning session)
+## 8. Mapping to the Python design
 
-| UiPath piece | Python counterpart | Exists? |
-|---|---|---|
-| CA02 open / group popup / header list | `SAP_automation\change_bom\routing.py` (`open_routing`, `select_group`, `open_header_row`, `find_row`) - matches by group + GrC, not by description | yes |
-| `choose_routing*` (match by description: resource, tool, sorting, not TRIAL) | new matcher; better: take group + GrC from Snowflake (planner, `MaterialRoutings.matching`) and reuse `routing.py` | partly |
-| `assign_bom_activity` | `routing.py` `assign_components` (two-pass, same rule) | yes |
-| Choose Alternative BOM | `routing.py` `open_component_allocation` (by value) | yes |
-| MM02 add version | `production_version.py` (`open_production_versions`, `read_versions`, `next_version`, `enter_new_version`, `save_material`) | yes |
-| MM02 delete / rename version | new: select row + `wnd[1]/tbar[0]/btn[14]`; text cell col 1 | no |
-| CA01 copy-from + routing selection | new (`3.2`) | no |
-| Header data / details (description, status, group read) | new | no |
-| Department operation entry (4.2) | new: one data-driven layout per department (rows / fields of 4.2) | no |
-| Inactive routing (deletion flag + status 1) | new (`7.1`) | no |
-| Capacity / work center change | new, same layout table as create | no |
-| Status bar / skip checks | `routing.get_status_text` | yes |
+The planning list of 2026-11 moved to `docs/archive.md` (history). What was built: `docs/architecture.md`
+section 0.

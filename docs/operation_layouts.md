@@ -6,8 +6,9 @@ routing, user 2026-12-03). Rows = the SAP operation overview, top to bottom (row
 
 **Sub-operations** (`SOp`, e.g. `0020 / 0010` the mold / die) are `PLPO` rows whose `SUMNR` = the
 node (`PLNKN`) of their parent operation. They are **not** in `PLAS`, so a query that reaches
-operations only through `PLAS` does not see them (today's `data/routing.py` and
-`data/operation_values.py`). Example: routing M0527605/9 has nodes 49 (0005), 50 (0010), 51 (0020),
+operations only through `PLAS` does not see them. `data/routing.py` `SQL_ROUTING_OPERATIONS` (the
+planner) reads them through `SUMNR`; the other queries in `data/routing.py` and
+`data/operation_values.py` still reach operations only through `PLAS`. Example: routing M0527605/9 has nodes 49 (0005), 50 (0010), 51 (0020),
 **52 (0020/0010, `SUMNR` = 51)**, 53 (0030), 54 (0040); node 52 is only found through `SUMNR`.
 
 **Checked against SAP** (every row: operation, SOp, work center, control key, base qty, text):

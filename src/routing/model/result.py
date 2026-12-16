@@ -26,7 +26,7 @@ class StepResult:
         return self.detail or self.message
 
     def cell(self):
-        """Text written to the step's result column (RESULT_ROUTING, ...), e.g. 'Done: M5013300/35'."""
+        """Text written to the step's result column (RESULT_ROUTING, ...), e.g. 'Done' / 'Done: B1, B3'."""
         return f"{self.status.value}: {self.message}" if self.message else self.status.value
 
     @classmethod

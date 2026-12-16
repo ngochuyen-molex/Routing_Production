@@ -9,6 +9,8 @@ Code lives in `src/routing/opc/`. Run with `routing opc <name> -i INPUT.xlsx [-o
 | `add_workflow.py` | `routing opc add-workflow` | Generate new MES workflows (upload file) by copying an existing source workflow |
 | `compare_workflow.py` | `routing opc compare-workflow` | Compare target workflows step by step against the source workflow |
 | `add_tpm.py` | `routing opc add-tpm` | Add or update Tool Plan Matrix rows (ideal cycle time) from an Excel routing file |
+| `delete_tpm.py` | `routing opc delete-tpm` | Tool Plan Matrix rows to delete (upload file) |
+| `update_tpm_priority.py` | `routing opc update-tpm-priority` | Update the Priority of existing Tool Plan Matrix rows (upload file) |
 
 **Data sources**
 - SAP routings: Snowflake (`MLX_DATALAKE.MLX_SAP_ECC`), connection `default`, group counters via `routing.data.routing.group_counters`
@@ -66,7 +68,7 @@ Excel file (`-i`) with columns `Material`, `group counter`, `Resource`, optional
 **Case 1 - target does not exist in MES** → `Execution = INSERT`
 - Copy all steps of the source workflow into the target.
 - Revision = `A`.
-- Description = new description; Status = source ERP route status; ERP Route = `<target> (<revision>)`.
+- Description = new description; Status = source ERP route status; ERP Route = `<ERP route name> (<active ERP route revision>)` (see Step mapping).
 
 **Case 2 - target already exists in MES** (checked by workflow name, current revision)
 The output contains two blocks for the same workflow name:
@@ -103,7 +105,7 @@ Example: `5034780419-11` exists at revision B →
 | Revision | `A` or next free revision |
 | Description | `Resource-Tool-Material` |
 | Status | Source ERP route status (existing block: `2`) |
-| ERP Route | `<target> (<workflow revision>)`, e.g. `5034780419-11 (B)`; the revision in brackets always matches the Revision column |
+| ERP Route | `<ERP route name> (<revision>)`, e.g. `5034780419-11 (A)`. Revision = the **active** ERP route revision in OpCenter (`ERPRouteBase.RevOfRcdId`, looked up by ERP route name), not the workflow revision; ERP route not in OpCenter -> the workflow revision, with an Issues warning |
 | Name (2nd) / Spec | Source step name |
 | X / Y Location | Source X / Y |
 | Route Step | Source route step |
@@ -128,11 +130,13 @@ Example: `5034780419-11` exists at revision B →
 | Skipped | Same target workflow with different Resource/Tool/Description in input |
 | Skipped | Blank Material or group counter |
 | Generated with warning | No active SAP routing for this group counter (typo, deleted routing or not a routing) |
+| Generated with warning | `ERP route <name> not in OpCenter, used workflow revision <rev>` |
+| Generated with warning | `Target / Source <workflow>: <n> OpCenter records, used ERP route <name>` (several records share a workflow name) |
 
-### Config (top of file)
+### Config (top of file, plant from `core/config.py`)
 | Setting | Default |
 |---|---|
-| `SAP_PLANT` | `1901` |
+| `core/config.PLANT` | `1901` (env `ROUTING_PLANT`) |
 | `REVISION_CYCLE` | `["A", "B", "C"]` |
 | `NEW_WORKFLOW_REVISION` | `A` |
 | `EXISTING_WORKFLOW_STATUS` | `2` |
@@ -156,7 +160,7 @@ Excel file (`-i`) with columns `Material` and `group counter`.
 - One summary row per target workflow.
 - Steps are compared by sequence number, so one missing step shifts all following steps into mismatches.
 
-### Output (`workflow_comparison.xlsx`)
+### Output (`-o`, default `<input>_compare_workflow_result.xlsx`)
 | Sheet | Content |
 |---|---|
 | Step Comparison | Side-by-side steps for each target and source |
@@ -181,7 +185,7 @@ Excel file (`-i`), first worksheet. Required columns:
 
 Optional columns: `Capacity(Pcs/hr)`, `Capacity` (shots/hr), `Ideal cycle time`.
 
-Existing TPM rows are read for the input materials via `routing.data.tpm.fetch_existing_tool_plan_matrix`. Efficiency and utilization per work center come from `EFFICIENCY_FILE`.
+Existing TPM rows are read for the input materials via `routing.data.tpm.fetch_existing_tool_plan_matrix`. Efficiency and utilization per work center are read live from Snowflake (`routing.data.work_center.efficiency_utilization`, CRHD).
 
 ### ERP Route
 | group counter | `mlxERPRoute` |
@@ -197,7 +201,7 @@ Full rule, examples and known pitfalls: [`idealcycletime.md`](idealcycletime.md)
 |---|---|
 | `MD` | Capacity × Efficiency (Excel, 0 treated as blank → work center lookup → 1) |
 | `AS` | Capacity × Utilization (Excel → lookup → 1) |
-| `STP`, `PLT` | Capacity × Efficiency × Utilization. Tool populated → both from the lookup file; tool blank → both from the Excel input |
+| `STP`, `PLT` | Capacity × Efficiency × Utilization. Tool populated → both from the Excel input (routing eff / util); tool blank → both from the work center lookup (resource eff / util, Snowflake CRHD) |
 
 The result is rounded to a whole number. Only `MD`, `AS`, `STP` and `PLT` are processed.
 
@@ -254,7 +258,6 @@ Columns differ per reason; a column that does not apply to a reason is left blan
 ### Config (top of file)
 | Setting | Default |
 |---|---|
-| `EFFICIENCY_FILE` | `Eff_Util_workcenter.xlsx` on the MXV share (`routing.core.config`) |
 | `EXCLUDED_RESOURCES` | `C_RFE`, `C_RE`, `C_FE` |
 
 ### Notes

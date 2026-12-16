@@ -42,25 +42,11 @@ Input: `Material`, `group`, `group counter` (written by `routing run`), `Alt Bom
 `PV_FOUND` lists the matching versions, e.g. `0004 (B1)` (`locked` added when locked). For ALL BOM
 rows it lists every version already on the routing, so partly existing routings can be spotted.
 
-## Open concern: ALL BOM (logged 2026-11-16)
+## pv-exist and ALL BOM
 
-**Update 2026-11-17:** handled in the automation (`routing run`, pv phase): ALL BOM creates a
-version only for the active alt BOMs that have none yet on the routing (real alt BOM numbers from
-`MAST` / `STKO`), see `docs/architecture.md` section 0. `pv-exist` (the check) still lists ALL BOM
-rows without checking them.
-
-A request with `Alt Bom = ALL BOM` normally means the routing has **no** production version yet,
-so creating one version per alternative BOM (count 3 -> B1, B2, B3) is fine.
-
-But a routing can already have a version for some alt BOMs and not others. Example: 5013300800,
-M5013300 / 34 has 0004 (B1) while the material has 3 active alt BOMs. Creating "all" there would
-duplicate B1. This is why ALL BOM rows are not checked automatically yet: look at `PV_FOUND` and
-create only the missing ones.
-
-If this gets automated later:
-- check each alt BOM separately and report which exist / are missing;
-- take the actual active alt BOM numbers from `MAST` / `STKO`, not `ALT_BOM_COUNT`: a material with
-  active alt BOMs 1 and 3 has count 2, which would wrongly expect B1 + B2.
+`pv-exist` does not check `ALL BOM` rows (it only lists the versions already on the routing).
+`routing run` handles ALL BOM itself: only the missing versions are created (`docs/architecture.md`
+section 0, "Production versions"). History of the concern: `docs/archive.md`.
 
 ### Output layout options (not decided)
 
