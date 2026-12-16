@@ -39,7 +39,7 @@ def _current_cycle_time(existing, request):
 
 def add_cycle_times(path, sheet=None, existing=None):
     """OPC_* columns on every change row: the cycle time from the After values (same formula,
-    exclusions and efficiency file as opc add-tpm) = the value to enter in OpCenter, and the current
+    exclusions and efficiency lookup as opc add-tpm) = the value to enter in OpCenter, and the current
     value in OpCenter for reference (a note when there is no single value). OpCenter is never
     updated. existing = TPM rows (tests); None = read from OpCenter."""
     from routing.opc import add_tpm

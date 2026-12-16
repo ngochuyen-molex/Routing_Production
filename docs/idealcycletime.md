@@ -2,6 +2,9 @@
 
 How `mlxIdealCycleTime` is calculated for Tool Plan Matrix rows. Code: `src/routing/opc/add_tpm.py`,
 `build_normal_requests` (normal rows) and `build_sorting_requests` (Sorting / Lubricant rows).
+The formula itself is in `src/routing/opc/cycle_time.py` (`ideal_cycle_times`), shared with
+`src/routing/pipelines/cycle_time_columns.py` (`IdealCycleTime` on Create rows of `routing run`,
+`OPC_AFTER_CYCLE_TIME` on change rows of `routing run-change`).
 Matching, output sheets and skip reasons: [`opc.md`](opc.md#add_tpmpy).
 
 ## 1. Which value is used (first match wins)
@@ -18,21 +21,22 @@ Matching, output sheets and skip reasons: [`opc.md`](opc.md#add_tpmpy).
 ## 2. Formula per Dept
 
 `C` = Capacity × multiplier from section 1. Lookup = `Efficiency` / `Utilization` of the row's
-`Resource` in the work center file (`EFFICIENCY_FILE`, `Eff_Util_workcenter.xlsx` on the MXV share).
+`Resource`, read live from Snowflake at every run (`routing.data.work_center`, CRHD formula
+parameters `SNGEFF` / `SNGUTL`, plant 1901). Replaces the former `Eff_Util_workcenter.xlsx` (2026-12-16).
 
 | Dept | Formula | Efficiency | Utilization |
 |---|---|---|---|
 | `MD` | C × Eff | Excel → lookup → 1 (Excel `0` counts as blank) | not used |
 | `AS` | C × Util | not used | Excel → lookup → 1 |
-| `STP`, `PLT`, tool filled | C × Eff × Util | lookup → 1 | lookup → 1 |
-| `STP`, `PLT`, tool blank | C × Eff × Util | Excel → 1 | Excel → 1 |
+| `STP`, `PLT`, tool filled | C × Eff × Util | Excel → 1 (routing eff) | Excel → 1 (routing util) |
+| `STP`, `PLT`, tool blank | C × Eff × Util | lookup → 1 (resource eff) | lookup → 1 (resource util) |
 | anything else | - | row skipped: `Invalid Dept` | |
 
 For `MD` the tool makes no difference. A tool of `0` / `0.0` counts as blank.
 
 Result: rounded to a whole number (round half to even: `2.5 → 2`, `3.5 → 4`).
 
-Example, `STP`, tool filled, `Capacity` 1000 shots/hr, cavity 4, lookup Eff 0.9, Util 0.8:
+Example, `STP`, tool filled, `Capacity` 1000 shots/hr, cavity 4, Excel Eff 0.9, Util 0.8:
 1000 × 4 × 0.9 × 0.8 = 2880.
 
 ## 3. Sorting / Lubricant rows
@@ -63,8 +67,8 @@ None found → Spec blank, row on the **Spec Warning** sheet.
 
 | # | Behaviour | Effect |
 |---|---|---|
-| 1 | Work center file cannot be read or misses a column → only a printed message, all lookups become 1 | cycle times too high without an error; check the console output |
+| 1 | Work center not in CRHD, or `SNGEFF` / `SNGUTL` not set → lookup becomes 1 | cycle time too high without an error (a Snowflake connection error stops the run) |
 | 2 | Excel `0` counts as blank only for `MD` efficiency | `AS` utilization `0`, `STP`/`PLT` efficiency or utilization `0` → cycle time 0 |
-| 3 | Efficiency / utilization are multiplied as they are | must be fractions (`0.85`), not percent (`85`) - in the Excel and in the lookup file |
+| 3 | Efficiency / utilization are multiplied as they are | must be fractions (`0.85`), not percent (`85`) - in the Excel and in SAP CRHD |
 | 4 | The result is pcs/hr × factors (a rate), stored as "cycle time" | confirm this is what OpCenter expects (not checked) |
 | 5 | `Ideal cycle time` in the Excel overrides any capacity | a stale value in that column wins |

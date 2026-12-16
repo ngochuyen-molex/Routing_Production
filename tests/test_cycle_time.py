@@ -15,8 +15,8 @@ def tpm_input():
         ("M1", "MD", "MN15-17", "T1", 720, None, 8, 0.975, 0.85),    # Excel efficiency
         ("M2", "MD", "MN15-17", "T2", 720, None, 8, 0, None),        # efficiency 0 -> lookup 0.9
         ("M3", "AS", "AS1", "", None, 100, None, None, 0.8),         # Pcs/hr: no cavity
-        ("M4", "STP", "PS1", "T3", 50, None, 4, 0.5, 0.5),           # tool -> lookup 0.8 x 0.7
-        ("M5", "PLT", "PL1", "", 60, None, None, 0.9, 0.5),          # no tool -> Excel values
+        ("M4", "STP", "PS1", "T3", 50, None, 4, 0.5, 0.5),           # tool -> Excel 0.5 x 0.5
+        ("M5", "PLT", "PS1", "", 60, None, None, 0.9, 0.5),          # no tool -> lookup 0.8 x 0.7
     ]
     df = pd.DataFrame(rows, columns=["Material", "Dept", "Resource", "Tool", "Capacity", "Capacity(Pcs/hr)",
                                      "Tool Cavity", "Efficiency", "Utilization"])
@@ -28,9 +28,9 @@ def test_add_tpm_cycle_time_unchanged(monkeypatch):
     monkeypatch.setattr(add_tpm, "load_efficiency_lookup", lambda: (EFFICIENCY, UTILIZATION))
     request_df = add_tpm.build_normal_requests(tpm_input(), pd.DataFrame(columns=OUTPUT_COLUMNS))[0]
     got = request_df.set_index("Name")
-    assert got["mlxIdealCycleTime"].to_dict() == {"M1": 5616, "M2": 5184, "M3": 80, "M4": 112, "M5": 27}
-    assert got["FinalEfficiency"].to_dict() == {"M1": 0.975, "M2": 0.9, "M3": 1, "M4": 0.8, "M5": 0.9}
-    assert got["FinalUtilization"].to_dict() == {"M1": 1, "M2": 1, "M3": 0.8, "M4": 0.7, "M5": 0.5}
+    assert got["mlxIdealCycleTime"].to_dict() == {"M1": 5616, "M2": 5184, "M3": 80, "M4": 50, "M5": 34}
+    assert got["FinalEfficiency"].to_dict() == {"M1": 0.975, "M2": 0.9, "M3": 1, "M4": 0.5, "M5": 0.8}
+    assert got["FinalUtilization"].to_dict() == {"M1": 1, "M2": 1, "M3": 0.8, "M4": 0.5, "M5": 0.7}
 
 
 def test_ideal_cycle_times_for_single_values():

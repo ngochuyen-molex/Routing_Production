@@ -1,7 +1,8 @@
 from pathlib import Path
 import pandas as pd
 import numpy as np
-from routing.core.config import EFFICIENCY_FILE
+from routing.core.db import snowflake_session
+from routing.data.work_center import efficiency_utilization
 from routing.opc.cycle_time import ideal_cycle_times
 from routing.opc.tpm_common import clean_string, validate_input_columns, fetch_existing_tool_plan_matrix, OUTPUT_COLUMNS, clean_tool
 
@@ -48,27 +49,19 @@ def resolve_spec(names, resources, existing_df):
     normal_spec = names.map(build_spec_lookup(existing_df))
     return ymhi_spec.where(is_ymhi, normal_spec).fillna("")
 
+
 def load_efficiency_lookup():
-    try:
-        eff_df = pd.read_excel(EFFICIENCY_FILE, dtype=str)
-    except Exception as e:
-        print(f"Unable to load efficiency file: {e}")
-        return {}, {}
+    """Resource efficiency / utilization per work center, read live from Snowflake (CRHD)."""
+    with snowflake_session() as conn:
+        eff_df = efficiency_utilization(conn)
 
-    required_columns = ["Work Center", "Efficiency", "Utilization"]
-    missing_columns = list(set(required_columns) - set(eff_df.columns))
+    eff_df["WORK_CENTER"] = eff_df["WORK_CENTER"].apply(clean_string)
+    eff_df["EFFICIENCY"] = pd.to_numeric(eff_df["EFFICIENCY"], errors="coerce")
+    eff_df["UTILIZATION"] = pd.to_numeric(eff_df["UTILIZATION"], errors="coerce")
+    eff_df = eff_df[eff_df["WORK_CENTER"] != ""].drop_duplicates(subset=["WORK_CENTER"], keep="last").copy()
 
-    if missing_columns:
-        print(f"Efficiency file is missing columns: {missing_columns}")
-        return {}, {}
-
-    eff_df["Work Center"] = eff_df["Work Center"].apply(clean_string)
-    eff_df["Efficiency"] = pd.to_numeric(eff_df["Efficiency"], errors="coerce")
-    eff_df["Utilization"] = pd.to_numeric(eff_df["Utilization"], errors="coerce")
-    eff_df = eff_df[eff_df["Work Center"] != ""].drop_duplicates(subset=["Work Center"], keep="last").copy()
-
-    efficiency_lookup = eff_df.set_index("Work Center")["Efficiency"].to_dict()
-    utilization_lookup = eff_df.set_index("Work Center")["Utilization"].to_dict()
+    efficiency_lookup = eff_df.set_index("WORK_CENTER")["EFFICIENCY"].to_dict()
+    utilization_lookup = eff_df.set_index("WORK_CENTER")["UTILIZATION"].to_dict()
 
     return efficiency_lookup, utilization_lookup
 

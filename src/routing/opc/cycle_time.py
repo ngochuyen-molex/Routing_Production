@@ -1,7 +1,8 @@
 """mlxIdealCycleTime per Dept, shared by opc/add_tpm (upload file) and the routing Change output.
 
 All arguments are pandas Series with the same index. capacity_multiplier = tool cavity for a
-Shot/H capacity, 1 for Pcs/H. resource_efficiency / _utilization = efficiency file lookup by resource.
+Shot/H capacity, 1 for Pcs/H. resource_efficiency / _utilization = work center lookup by resource
+(data/work_center.py, Snowflake CRHD).
 """
 import pandas as pd
 
@@ -18,10 +19,10 @@ def ideal_cycle_times(dept, tool, capacity, capacity_multiplier, efficiency, uti
     as_cycle_time = capacity * capacity_multiplier * as_utilization
 
     # STP/PLT:
-    # Tool exists -> Efficiency and Utilization from lookup file.
-    # Tool blank -> Efficiency and Utilization from Excel input.
-    stp_plt_efficiency = efficiency.fillna(1).where(tool == "", resource_efficiency.fillna(1))
-    stp_plt_utilization = utilization.fillna(1).where(tool == "", resource_utilization.fillna(1))
+    # Tool exists -> Efficiency and Utilization from Excel input (routing eff / util).
+    # Tool blank -> Efficiency and Utilization from work center lookup (resource eff / util).
+    stp_plt_efficiency = efficiency.fillna(1).where(tool != "", resource_efficiency.fillna(1))
+    stp_plt_utilization = utilization.fillna(1).where(tool != "", resource_utilization.fillna(1))
     stp_plt_cycle_time = capacity * capacity_multiplier * stp_plt_efficiency * stp_plt_utilization
 
     index = dept.index

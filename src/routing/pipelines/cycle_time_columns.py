@@ -3,7 +3,7 @@
     Create rows: IdealCycleTime         (routing run, also --dry-run)
     Change rows: OPC_AFTER_CYCLE_TIME   (routing run-change, pipelines/change.py)
 
-Same formula (opc/cycle_time.py), efficiency file and excluded resources as opc add-tpm.
+Same formula (opc/cycle_time.py), efficiency lookup and excluded resources as opc add-tpm.
 """
 import pandas as pd
 

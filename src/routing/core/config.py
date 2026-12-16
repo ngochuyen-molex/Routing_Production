@@ -13,9 +13,5 @@ SAP_CONNECTION_NAME = os.getenv("SAP_CONNECTION_NAME", "M04 [SSO]")     # entry 
 
 OUTPUT_DIR = Path(os.getenv("ROUTING_OUTPUT_DIR", PROJECT_ROOT / "output"))
 
-EFFICIENCY_FILE = Path(
-    r"\\MLXVHAVWPAPP2\MXV_Shared\PUBLIC\OperationGroup(OPG)\DATA_OE\huyen_data\Eff_Util_workcenter.xlsx"
-)
-
 # Max values per IN (...) list in one query
 BATCH_SIZE = 500
