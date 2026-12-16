@@ -249,16 +249,23 @@ below (case and spaces matter). Extra columns are ignored. A row that cannot be 
 | `Material` | the material the request is for (the routing is created / deleted for it) | material number, e.g. `5051096089` |
 | `Resource` | machine / work center at operation 0020 | e.g. `MN15-09`, `PM2-A`; `MDTRIAL` etc. = trial routing |
 
+How an existing routing is found (Add: "already exists"; Delete / Assign Components: which routing),
+when `group` / `group counter` are blank: `Resource`, `Tool` and `Sorting/ Lubricant` must each be a
+**work center in the routing's operation view** (any row, incl. the 0020/0010 die row); the routing
+name is not used. On Add, Delete and Assign Components a **blank `Sorting/ Lubricant` = only
+routings without a sorting step**, so fill it for a routing that has one (Delete of such a routing
+with it blank = `Skipped: routing not found`). Details: `docs/verification.md` H.
+
 **Add rows**
 
 | Column | Meaning | Blank |
 |---|---|---|
-| `Tool` | mold / die, part of the routing name | needed for MD and STP (else `Skipped: missing Tool for layout MD`); AS / PLT usually blank |
+| `Tool` | mold / die (the 0020/0010 work center), part of the routing name | needed for MD and STP (else `Skipped: missing Tool for layout MD`); AS / PLT usually blank |
 | `Capacity` | base quantity at 0020, **Shot/H** | row invalid: `Capacity missing` |
 | `Tool Cavity` | cavities: final step = Capacity x Tool Cavity | needed for MD and STP |
 | `Efficiency` | ME at 0020, e.g. `0.97` | not typed: the value copied from the source routing stays |
 | `Utilization` | MU at 0020, e.g. `0.88` | same as Efficiency |
-| `Sorting/ Lubricant` | YMHI work center after 0020 (molding with sorting / lubricant) | no sorting step (layout `MD`); filled = layout `MD_SORTING` |
+| `Sorting/ Lubricant` | YMHI work center after 0020 (molding with sorting / lubricant); also on **Delete** / Assign rows to find a routing that has this step | no sorting step (layout `MD`); filled = layout `MD_SORTING` |
 | `Sorting/ Lubricant Capacity` | base quantity of that step | needed when `Sorting/ Lubricant` is filled (else row invalid) |
 | `Alt Bom` | alternative BOM for components and production version: a number, `B2`, or `ALL BOM` (every active one) | `1` |
 | `Assign Components` | allocate the BOM components after creating (CA02) | yes; `No` = skip (PLT never allocates) |

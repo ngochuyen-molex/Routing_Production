@@ -77,6 +77,25 @@ Smaller ones (1-2 routings each) left out: 25 x MP03 + MC04, MP03 + 2 SOps, MP03
    routings; user to ask (2026-12-03).
 2. Only if ever needed: assembly variants B.1-B.6 and MC01 molding B.7 - each would need its own
    layout and a rule for which rows get Capacity (B.1 has three production steps).
+3. **YMHI as the 0020 machine - ask IE (logged 2026-12-15).** 51 active status-4 routings at 1901
+   have a sorting / lubricant work center (`YMHI-*`) as the **production machine at 0020** and no
+   sorting step after it. They fit none of the 5 layouts, are rarely used, and are never copied by the
+   tool. Question for IE: are these still valid routings (hi-coat / regrinding), and should they keep
+   control key ZP04 (trial) at 0020? Shapes (query 2026-12-15):
+
+   | 0020 machine | Overview | Routings | Examples (material, routing) |
+   |---|---|---|---|
+   | YMHI-4 | 0010 PPQM XQA, **0020 ZP04 YMHI-4** (nothing after) | 47 (47 materials) | 967500002 M6750000/1, 967500282 M9675002/1, 967500302 M9675000/1, 967501032 M9675010/1, 967502452 M6750245/1 (all `967500xxx` / `96750xxxx`, groups M9675000 / M675xxxx / M9675xxx) |
+   | YMHI-9 | 0010 PPQM XQA, 0020 PP01 YMHI-9, 0030 ZP04 OMINS | 2 | 5047521179 M0475211/46, 5047521189 M0475211/45 |
+   | YMHI-8 | 0010 PPQM XQA, 0020 PP01 YMHI-8, 0030 ZP04 OMINS | 1 | 5042473408 M0424734/8 |
+   | YMHI-7 | 0010 PPQM XQA, 0020 PP01 YMHI-7, 0030 ZP04 OMINS | 1 | 5042071618 M0420716/1 |
+
+   Effect in the tool: the routing matcher treats them as routings **without** a sorting step
+   (`Routing.has_sorting` = a YMHI step **after** 0020), so a request with `Resource` = YMHI-4 and blank
+   `Sorting/ Lubricant` still finds them (`tests/test_routing_run.py`
+   `test_blank_sorting_means_no_sorting_step_for_add_delete_assign`). Query: active routings at 1901
+   whose 0020 work center starts with `YMHI` and with no `YMHI` work center on a later operation
+   (`MAPL` -> `PLKO` -> `PLAS` -> `PLPO` -> `CRHD`, same filters as `data/routing.SQL_ROUTING_OPERATIONS`).
 
 ---
 

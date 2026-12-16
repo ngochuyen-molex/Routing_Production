@@ -115,12 +115,22 @@ class Routing:
         """Work centers of the main operations (the tool of a sub-operation is not a resource)."""
         return [op.work_center for op in self.main_operations()]
 
-    def matches(self, resource, *texts):
-        """THE routing rule: `resource` is the work center of one of the
-        operations, and every non-blank text (tool, work center, sorting) is in the description."""
-        if not resource or resource not in self.work_centers():
+    def all_work_centers(self):
+        """Every work center of the operation overview (main operations and sub-operations:
+        machine, tool / die, sorting, inspection, packing), upper case."""
+        return {op.work_center.strip().upper() for op in self.operations if op.work_center}
+
+    def matches(self, resource, tool="", sorting="", exact_sorting=False):
+        """THE routing rule, on the operation view (not the description): resource, tool and
+        sorting / lubricant machine are each a work center somewhere in the routing.
+        exact_sorting: no sorting asked -> the routing must have no sorting step (has_sorting:
+        a YMHI step AFTER 0020; YMHI as the 0020 machine is not a sorting step)."""
+        if not resource:
             return False
-        return all(text in self.description for text in texts if text)
+        centers = self.all_work_centers()
+        if not all(v.strip().upper() in centers for v in (resource, tool, sorting) if v and v.strip()):
+            return False
+        return not (exact_sorting and not sorting and self.has_sorting)
 
     def operation(self, role):
         """Main operation playing `role` (docs/operation_values.md): production = 0020, sorting = YMHI
@@ -161,10 +171,10 @@ class MaterialRoutings:
     def get(self, key):
         return next((r for r in self.routings if r.key == key), None)
 
-    def matching(self, resource, *texts):
+    def matching(self, resource, tool="", sorting="", exact_sorting=False):
         """Routings the row can mean, best first: active before flagged, then newest counter.
         A normal resource only matches normal routings, a trial resource (MDTRIAL, ...) only trial ones."""
-        found = [r for r in self.routings if r.matches(resource, *texts)
+        found = [r for r in self.routings if r.matches(resource, tool, sorting, exact_sorting)
                  and r.is_trial == is_trial_resource(resource)]
         return sorted(found, key=lambda r: (r.deleted, -_number(r.key.counter)))
 

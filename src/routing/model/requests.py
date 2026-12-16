@@ -60,7 +60,8 @@ class CreateParams:
 
 @dataclass(frozen=True)
 class DeleteParams:
-    """The routing is identified by material / resource / tool or the given key."""
+    """The routing is identified by material / resource / tool (+ sorting) or the given key."""
+    sorting: str = ""                   # Sorting/ Lubricant: blank = a routing without a sorting step
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ def read_create_params(values):
 
 
 def read_delete_params(values):
-    return DeleteParams()
+    return DeleteParams(sorting=clean_tool(values.get("Sorting/ Lubricant")))
 
 
 def read_assign_params(values):

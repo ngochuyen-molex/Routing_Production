@@ -350,8 +350,29 @@ Group + group counter identify one routing in SAP, so there is never more than o
 Snowflake -> `Skipped: routing not found`; nothing else is chosen instead. In CA02 the same group
 is picked in the group popup and the same counter in the header list (never by position).
 
-**2. Blank -> found in Snowflake** by the matching rule: `Resource` is a work center of
-one of the routing's operations, `Tool` and `Sorting/ Lubricant` (when filled) are in its name.
+**2. Blank -> found in Snowflake** by the matching rule (changed 2026-12-15): the routing's
+operation view (all rows, main operations and sub-operations) gives a list of work centers; the
+row's `Resource`, `Tool` and `Sorting/ Lubricant` (each when filled) must all be in that list
+(upper / lower case and spaces ignored). The routing **name is not used** any more.
+- **Blank `Sorting/ Lubricant` on Add, Delete and Assign Components** = only routings **without** a
+  sorting step (`Routing.has_sorting`: a YMHI step after 0020). A Delete / Assign row for a routing
+  with sorting must fill `Sorting/ Lubricant`, else `Skipped: routing not found` (safe). Delete reads
+  this column since 2026-12-15 (before it was ignored).
+- **Change** keeps blank = any routing: the change form has no sorting field.
+- YMHI as the **0020 machine** (51 routings, `docs/operation_layouts.md` section 4.3) is not a
+  sorting step, so those routings count as "without sorting".
+- A tool only in the name, with no tool row in the operations (1 routing at 1901), no longer matches.
+
+Why (checked 2026-12-15): many routings name only the machine (e.g. `MF50-04 - 559170805`, die
+L5591708 only as the 0020/0010 sub-operation; at 1901, 2,506 of 6,400 molding and 107 of 502 stamping
+routings with a die). On a random sample of 1,500 materials (2,503 active routings), the routing's own
+machine + tool + sorting found it with the new rule **2,503 times**, with the old name rule only
+1,802 (701 missed: 650 molding, 20 stamping, 19 group I, 12 assembly); no routing was found by the
+old rule but not by the new one. Missed = Add treated an existing routing as new (duplicate risk),
+Delete said "routing not found". Code: `Routing.all_work_centers` / `matches`,
+`MaterialRoutings.matching`, `steps/routing.EXACT_SORTING_ACTIONS`. Tests:
+`test_matching_reads_the_operation_view_not_the_description`,
+`test_blank_sorting_means_no_sorting_step_for_add_delete_assign`.
 
 | Matches (active routings) | Result |
 |---|---|

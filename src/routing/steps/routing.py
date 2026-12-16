@@ -23,15 +23,21 @@ def source_text(key, row_material):
     return str(key) if key.material == row_material else f"{key.material} {key}"
 
 
+# Rows that must find a routing of the SAME shape: blank Sorting/ Lubricant = only routings without a
+# sorting step. Change keeps "blank = any": the change form has no sorting field.
+EXACT_SORTING_ACTIONS = (Action.CREATE, Action.DELETE, Action.ASSIGN)
+
+
 def matching_routings(row, routings):
     """Routings the row means: the given group / counter, else the shared rule of
-    Routing.matches (resource = work center, tool / sorting in the text)."""
+    Routing.matches (resource, tool and sorting are work centers of the routing's operations)."""
     request = row.request
     if request.key:
         found = routings.get(request.key)
         return [found] if found else []
     sorting = getattr(request.params, "sorting", "")
-    return routings.matching(request.resource, request.tool, sorting)
+    return routings.matching(request.resource, request.tool, sorting,
+                             exact_sorting=request.action in EXACT_SORTING_ACTIONS)
 
 
 def single_routing(row, routings):

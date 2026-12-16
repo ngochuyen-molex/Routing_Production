@@ -77,13 +77,14 @@ Components phase:
 Choices made while building:
 - **Planning reads all routings of the input materials once** (`data/routing.routing_operations`:
   status, deletion flag, operations), then decides per row with the entity methods (section 5.5):
-  existing routing (routing condition rule, active before flagged), copy source (status 4, not
+  existing routing (matching rule on the operation view's work centers, active before flagged), copy source (status 4, not
   flagged, not TRIAL, layout-compatible first, then same resource, then newest counter), group size.
 - **Create skips** when the routing already exists (`routing already exists G/C`) or is
   deletion-flagged (`routing inactive G/C, untick the deletion flag`); the key is still kept for
   later phases.
-- **Delete never guesses**: the routing is found by the routing condition rule (Resource = work
-  center of an operation, Tool / Sorting in the description), or by `group` / `group counter` when
+- **Delete never guesses**: the routing is found by the matching rule (Resource, Tool and
+  Sorting / Lubricant are work centers in the routing's operation view, since 2026-12-15; blank
+  sorting = a routing without a sorting step, `docs/verification.md` H.2), or by `group` / `group counter` when
   filled. `Dept` stays required on Delete rows.
   Some departments (e.g. **PLT**) have no tool or lubricant to tell routings apart, so when more
   than one active routing matches, the row is skipped with `N routings match (G/C, ...), fill
@@ -149,7 +150,9 @@ The first version of the resolver was a seventh variant; it now uses the routing
 (resource = real work center) through the shared entity methods below.
 
 **Progress (2026-11-17):** section 5.5 is built for the first part:
-- the rule now lives once on the entities: `Routing.matches` (= the routing condition rule),
+- the rule now lives once on the entities: `Routing.matches` (= the routing condition rule; since
+  2026-12-15 it matches Resource, Tool and Sorting / Lubricant as work centers of the operation
+  view instead of the description, `docs/verification.md` H.2),
   `Routing.operation(role)`, `Routing.can_be_copied`, `MaterialRoutings.matching / copy_source /
   group_size`, `MaterialVersions.on / has / missing / next_number`, `ProductionVersion.text_for`;
 - switched to it: `checks/routing_condition.py` (removed 2026-12-15), `checks/pv_exist.py` (also uses `AltBomChoice`),
@@ -522,8 +525,8 @@ class Routing:
     def is_production(self) -> bool: ...       # status 4, not deleted, not trial -> may be copied
 
     def matches(self, resource, tool="", sorting="") -> bool:
-        """THE rule: resource = work center of an operation,
-        tool / sorting / extra work center text in the description."""
+        """THE rule (2026-12-15): resource, tool and sorting are work centers somewhere in the
+        operation view (main + sub-operations); exact_sorting: blank sorting = no sorting step."""
 
     def operation(self, role: OperationRole) -> Operation | None:
         """THE role rule (from checks/operation_values): production 0020, sorting YMHI after it,

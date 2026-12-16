@@ -88,8 +88,8 @@ def test_copy_source_check_and_ranking():
 
 
 def test_matching_rule():
-    # resource = work center of an operation, tool in the description; a trial routing only counts
-    # for a trial resource
+    # resource, tool and sorting = work centers of the routing's operations; a trial routing only
+    # counts for a trial resource
     flagged = routing("14", "MN15-14 - L505276B", MOLD_LUBE, deleted=True)
     active = routing("13", "MN15-14-5052760989-L505276B-YMHI-1", MOLD_LUBE)
     trial = routing("12", "MN15-14 L505276B TRIAL", MOLD_LUBE)
@@ -97,6 +97,37 @@ def test_matching_rule():
     routings = MaterialRoutings(MAT, (flagged, trial, active, only_text))
     assert [r.key.counter for r in routings.matching("MN15-14", "L505276B")] == ["13", "14"]
     assert routings.matching("MN15-14", "L505276X") == []
+
+
+def test_matching_reads_the_operation_view_not_the_description():
+    # the tool is the 0020 sub-operation's work center, also when the name does not say it
+    nameless = routing("15", "MF15-17 - 5052760989", MOLD)                    # MOLD: 0020 MF15-17, die L505276A
+    assert nameless.matches("MF15-17", "L505276A")
+    assert nameless.matches(" mf15-17 ", "l505276a ")                        # case / spaces do not matter
+    # a tool only in the name (no such sub-operation) is not a match
+    assert not routing("16", "MF15-17 - L505276Z", MOLD).matches("MF15-17", "L505276Z")
+    # the sorting machine is a work center too
+    lube = routing("13", "MN15-14 - L505276B", MOLD_LUBE)                    # ... 0030 YMHI-1
+    assert lube.matches("MN15-14", "L505276B", "YMHI-1") and not lube.matches("MN15-14", "L505276B", "YMHI-4")
+
+
+def test_blank_sorting_means_no_sorting_step_for_add_delete_assign():
+    lube = routing("13", "MN15-14 - L505276B", MOLD_LUBE)
+    assert lube.matches("MN15-14", "L505276B")                              # not exact: any shape
+    assert not lube.matches("MN15-14", "L505276B", exact_sorting=True)      # exact: must have no sorting step
+    # YMHI as the 0020 machine (51 routings at 1901, e.g. M6750000/1) is not a sorting step
+    hicoat = routing("1", "YMHI-4 - 967500002", [("0010", "PPQM", "XQA"), ("0020", "ZP04", "YMHI-4")])
+    assert hicoat.matches("YMHI-4", exact_sorting=True)
+
+    ctx = FakeContext({MAT: [lube]})
+    delete = {"Action": "Delete", "Dept": "MD", "Material": MAT, "Resource": "MN15-14", "Tool": "L505276B"}
+    assert plan_steps(delete, ctx).plan.skip["InactivateRouting"] == "routing not found"   # blank = no sorting
+    assert str(plan_steps(dict(delete, **{"Sorting/ Lubricant": "YMHI-1"}), ctx).key) == "M0527609/13"
+    add = plan_steps(create_row(Resource="MN15-14"), ctx)                   # Add without sorting: not "existing"
+    assert not add.plan.skip.get("CreateRouting", "").startswith("routing already exists")
+    # Change keeps "blank = any" (the change form has no sorting field)
+    from routing.steps.routing import EXACT_SORTING_ACTIONS
+    assert Action.CHANGE not in EXACT_SORTING_ACTIONS
 
 
 MDTRIAL_OPS = [("0005", "PP07", "TMC"), ("0010", "PPQM", "XQA"), ("0020", "PP01", "MDTRIAL"),
@@ -205,7 +236,8 @@ def test_dry_run_writes_plan_and_copy_source(tmp_path):
     path = tmp_path / "requests.xlsx"
     write_book(path, [
         create_row(),                                                       # new routing
-        create_row(Resource="MN15-14"),                                     # exists already
+        create_row(Resource="MN15-14", **{"Sorting/ Lubricant": "YMHI-1",
+                                   "Sorting/ Lubricant Capacity": 100000}),       # exists already
         {"Action": "Delete", "Dept": "MD", "Material": MAT, "Resource": "MF15-17", "Tool": "L505276A"},
         create_row(Action="Copy"),                                          # invalid
     ])
@@ -371,7 +403,7 @@ def test_inactivate_routing_opens_by_counter_and_sets_flag():
     target = routing("13", "MN15-14 - L505276B", MOLD_LUBE)
     ctx = FakeContext({MAT: [routing("12", "x", MOLD), target]}, sap=SapSession(fake))
     row = runner.RowState(request=request_from_row(2, {"Action": "Delete", "Dept": "MD", "Material": MAT,
-                                                       "Resource": "MN15-14", "Tool": "L505276B"}))
+                                                       "Resource": "MN15-14", "Tool": "L505276B", "Sorting/ Lubricant": "YMHI-1"}))
     step = InactivateRouting()
     step.plan(row, ctx)
     result = step.run(row, ctx)
@@ -559,12 +591,12 @@ def test_assign_components_action_on_existing_routing():
                              routing("15", "MF15-17 - L505276A", MOLD), routing("16", "MF15-17 - L505276C", MOLD)]},
                       alt_boms={MAT: [1, 2]})
     assign = {"Action": "Assign Components", "Dept": "MD", "Material": MAT, "Resource": "MN15-14",
-              "Tool": "L505276B", "Alt Bom": "ALL BOM"}
+              "Tool": "L505276B", "Alt Bom": "ALL BOM", "Sorting/ Lubricant": "YMHI-1"}
     row = plan_steps(assign, ctx)
     assert row.plan.steps == ["AllocateComponents"]
     assert str(row.key) == "M0527609/13" and row.plan.component_alt_boms == [1, 2]
 
-    ambiguous = plan_steps(dict(assign, Resource="MF15-17", Tool=""), ctx)
+    ambiguous = plan_steps(dict(assign, Resource="MF15-17", Tool="", **{"Sorting/ Lubricant": ""}), ctx)
     assert ambiguous.plan.skip["AllocateComponents"].startswith("2 routings match")
     missing = plan_steps(dict(assign, Tool="L505276X"), ctx)
     assert missing.plan.skip["AllocateComponents"] == "routing not found"
@@ -825,7 +857,7 @@ def test_bom_allocation_all_bom_two_passes_per_alt_bom(monkeypatch):
     lube = routing("13", "MN15-14 - L505276B - YMHI-1", MOLD_LUBE)
     ctx = FakeContext({MAT: [lube]}, sap=object(), alt_boms={MAT: [1, 3]})          # active: 1 and 3 (2 gone)
     row = plan_steps({"Action": "Assign Components", "Dept": "MD", "Material": MAT, "Resource": "MN15-14",
-                      "Tool": "L505276B", "Alt Bom": "ALL BOM"}, ctx)
+                      "Tool": "L505276B", "Alt Bom": "ALL BOM", "Sorting/ Lubricant": "YMHI-1"}, ctx)
     assert row.plan.component_alt_boms == [1, 3]                  # every active alt BOM, by number
     result = step_module.AllocateComponents().run(row, ctx)
 
@@ -838,10 +870,10 @@ def test_bom_allocation_all_bom_two_passes_per_alt_bom(monkeypatch):
     assert result.log_text() == "B1 0030: 2, 0020: 1; B3 0030: 2, 0020: 1"     # detail for the Run log
 
     one = plan_steps({"Action": "Assign Components", "Dept": "MD", "Material": MAT, "Resource": "MN15-14",
-                      "Tool": "L505276B", "Alt Bom": 3}, ctx)
+                      "Tool": "L505276B", "Alt Bom": 3, "Sorting/ Lubricant": "YMHI-1"}, ctx)
     assert one.plan.component_alt_boms == [3]                     # a number = only that alt BOM
     gone = plan_steps({"Action": "Assign Components", "Dept": "MD", "Material": MAT, "Resource": "MN15-14",
-                       "Tool": "L505276B", "Alt Bom": 2}, ctx)
+                       "Tool": "L505276B", "Alt Bom": 2, "Sorting/ Lubricant": "YMHI-1"}, ctx)
     assert gone.plan.skip["AllocateComponents"] == "alt BOM 2 not active (active: 1, 3)"
 
 
@@ -1107,7 +1139,7 @@ def test_inactivate_skips_only_when_flagged_and_status_1():
         target = routing("13", "MN15-14 - L505276B", MOLD_LUBE, status=status, deleted=flag == "X")
         ctx = FakeContext({MAT: [target]})
         row = runner.RowState(request=request_from_row(2, {"Action": "Delete", "Dept": "MD", "Material": MAT,
-                                                           "Resource": "MN15-14", "Tool": "L505276B"}))
+                                                           "Resource": "MN15-14", "Tool": "L505276B", "Sorting/ Lubricant": "YMHI-1"}))
         InactivateRouting().plan(row, ctx)
         assert row.plan.skip.get("InactivateRouting") == expected, (flag, status)
 
