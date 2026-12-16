@@ -22,6 +22,16 @@ def is_trial_resource(resource):
     return TRIAL_MARK in str(resource or "").upper()
 
 
+GROUP_PREFIX = {"MD": "M", "STP": "S", "AS": "A", "PLT": "P"}     # first letter of a routing group per Dept
+
+
+def new_group_for(dept, material):
+    """Group for the first routing of a material without a task list: Dept letter + the first 7
+    characters of the material, e.g. MD 5051092689 -> M5051092 (rule decided 2026-12-15; existing
+    groups often differ, see docs/architecture.md section 9)."""
+    return GROUP_PREFIX[getattr(dept, "value", dept)] + str(material)[:7]
+
+
 @dataclass(frozen=True)
 class RoutingKey:
     material: str               # without leading zeros, e.g. "5013300800"

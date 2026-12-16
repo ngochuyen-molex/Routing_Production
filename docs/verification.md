@@ -107,16 +107,20 @@ Nothing has been run against real SAP yet.
 - [ ] Production version planned for an **inactive alt BOM** (`Alt Bom` = 1 when only 2 is active):
       component allocation is skipped, the pv step only warns. Proposal: skip it the same way
       (`alt BOM 1 not active (active: 2)`).
-- [ ] **Material with no task list yet** (checked 2026-12-15, plant 1901: 94 materials with only a
-      stale `MAPL` link + 21,679 with no link, 357 of them with an active BOM). Create is skipped
-      with the same text as "no routing suitable to copy". **Decided: the copy source is keyed in
-      by hand** in `COPY_FROM_MATERIAL` (no automatic pick; rejected design in `docs/archive.md`);
-      also fix the target group in "Entry Option: Group" (row material's group, not the source's).
-      The new group name in CA01 (UiPath: `"M"` + first 7
-      characters of the material, `ctxt[5]`) is **not confirmed**. Rule: the whole row is skipped
-      (routing, components, production version, later OpCenter lines) with one shared reason, today
-      each step gives its own "no routing ..." text. States, queries, SQL and the plan:
-      `docs/architecture.md` section 9 "Copy from another material". Not built.
+- [ ] **Material with no task list yet / copy from another material** (built 2026-12-15, planner +
+      fake SAP tested, dry run on Snowflake done; **not run on a real SAP screen**). Plant 1901: 94
+      materials with only a stale `MAPL` link + 21,679 with no link, 357 of them with an active BOM.
+      Copy source keyed in by hand: `refer_material` / `refer_group` / `refer_gc` (no automatic pick;
+      rejected design in `docs/archive.md`). No task list and no `refer_*`: whole row skipped with
+      `no task list - fill refer_material / refer_group / refer_gc`. New group typed in CA01
+      `wnd[0]/usr/ctxt[5]` = Dept letter + first 7 characters of the material (decided by the user;
+      most existing groups use characters 2-8 instead, numbers in `architecture.md` section 9).
+      Target group in "Entry Option: Group" = the row material's own group; several groups -> skip.
+      **Live checks open:** (1) CA01 takes the typed group and shows no "Entry Option: Group" popup;
+      what happens when the group already exists for other materials; (2) with another source
+      material, "Select Object to be Copied" + copy list 2120 appear as usual; (3) the BOM popup is
+      the row material's. First live run: one no-task-list row, `--rows N --slow`. Details:
+      `docs/architecture.md` section 9 "Copy from another material".
 - [ ] Dry run does not fix the Delete target (the real run plans again). Proposal: the dry run
       writes the planned group / group counter into Delete rows.
 - [ ] `routing check routing-condition` still counts trial routings as existing (H.3) - keep or

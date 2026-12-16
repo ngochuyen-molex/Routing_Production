@@ -95,15 +95,15 @@ Excel column names are in `"quotes"`.
 
 | Screen (window title) | ID | Action | Value / meaning |
 |---|---|---|---|
-| Create Routing: Initial Screen | `wnd[0]/usr/ctxt[0]` | type | `"Material"` |
+| Create Routing: Initial Screen | `wnd[0]/usr/ctxt[0]` | type | `"Material"`: the material the routing is **created for** (the row's) |
 | | `wnd[0]/usr/ctxt[1]` | type | `1901` |
-| | `wnd[0]/usr/ctxt[5]` | type | `"M" + first 7 of material` (commented out: "FOR NO TASK LIST ONLY", group name) |
+| | `wnd[0]/usr/ctxt[5]` | type | group: `"M" + first 7 of material` (UiPath, commented out: "FOR NO TASK LIST ONLY"). Python: only for a material without a task list, Dept letter (M / S / A / P) + first 7 (section 4) |
 | | `wnd[0]/tbar[1]/btn[5]` | click | Copy from |
 | | `wnd[0]/sbar` | read | error "... material status ..." / "... not exist" -> skip row |
 | Entry Option: Group (popup, material already has groups) | `wnd[1]/usr/tblSAPLCPSLTCTRL_2110` | read table | columns Group, GrC, Task list description, Status, Usage, Plnt, From/To lot size, Valid From, Deletion flag |
 | | `wnd[1]/usr/tblSAPLCPSLTCTRL_2110/txt[2,row]` | double-click | row picked by `Status = 4` and not `TRIAL` |
 | Select Type (popup) | `wnd[1]/tbar[0]/btn[0]` | click | continue (default type = routing) |
-| Create Using Copy Function: Select Object to be Copied (popup) | `wnd[1]/usr/ctxt[0]` | type | material to copy from (= same material) |
+| Create Using Copy Function: Select Object to be Copied (popup) | `wnd[1]/usr/ctxt[0]` | type | material **to copy from** (UiPath: = same material; Python: `refer_material`, else the row's) |
 | | `wnd[1]/usr/ctxt[1]` | type | `1901` |
 | | `wnd[1]/tbar[0]/btn[0]` | click | continue |
 | Entry Option: Group (copy list, "TL Groups") | `wnd[1]/usr/tblSAPLCPSLTCTRL_2120` | read table | **recorded 2026-11-19**: col 0 Group `ctxt` (first row of each group only), 1 GCt `txt`, then Frm / To Lot Size, Unit, Status, Usage, 7 Description `txt` |
@@ -210,3 +210,5 @@ Constants: `src/routing/sap/elements.py`.
 | 2026-11-18 | same popup, second button | `wnd[1]/usr/btnSPOP-OPTION2` (`POPUP_NO`) | click | for a save question ("Save changes?") = do **not** save | `SapSession.reset` | standard SAP id, verify live |
 | 2026-11-19 | MM02 Production Version Overview (`wnd[1]`) | `wnd[1]/usr/tblSAPLMDIAT_MKAL_NEW/txt[1,row]` (`VERSION_TEXT_COL = 1`) | read | version text, compared with the Snowflake text before a delete | `mm02.delete_version` | from `SAP_automation` `production_version_fix` (`TEXT_COL`) and UiPath `tableCol='1'`; verify live |
 | 2026-11-19 | same list | version cell `.../ctxt[0,row]` (or `txt`) of the found row | **setFocus** before Delete | Delete acts on the row under the cursor; before only `getAbsoluteRow().selected` was set and SAP deleted the **first** row (seen live) | `mm02.delete_version` | fix not run live yet |
+| 2026-12-15 | CA01 Create Routing: Initial Screen | `wnd[0]/usr/ctxt[5]` (`CA01_NEW_GROUP`) | type, before Copy from | **only for a material without a task list**: its first group = Dept letter (MD `M`, STP `S`, AS `A`, PLT `P`) + first 7 characters of the material (`entities.new_group_for`, e.g. `M5052200` for 5052200400); then no "Entry Option: Group" popup is expected | `ca01.start(new_group=)` from `CreateRouting.run` | id from UiPath (commented out, `create_routing_mold`); Python use not run live yet |
+| 2026-12-15 | CA01 Select Object to be Copied (`wnd[1]`) | `wnd[1]/usr/ctxt[0]` (`COPY_MATERIAL`, already used) | type | now also **another** material: `refer_material` (copy from another material); the copy list 2120 is then that material's, matched by `refer_group` + `refer_gc` | `ca01.choose_copy_source` | same id as before; another material not run live yet |

@@ -200,6 +200,29 @@ routing run "C:\path\requests.xlsx" --dry-run          # 1. plan only, SAP untou
 routing run "C:\path\requests.xlsx" --rows 2 --slow    # 2. one row, slow, while watching SAP
 routing run "C:\path\requests.xlsx"                    # 3. all rows
 ```
+### Copy from another material (`refer_material`, `refer_group`, `refer_gc`)
+
+Optional columns on an Add row, filled **by hand** from the reference list in the template:
+
+| Columns | What CA01 copies |
+|---|---|
+| all blank | a routing of the row's own material, picked by the planner (as before) |
+| `refer_material` + `refer_group` + `refer_gc` | exactly that routing (of the same or another material) |
+| `refer_material` only | one of that material's routings, picked by the planner |
+
+The chosen routing gets the same checks as the planner's pick (status 4, not flagged, trial rule,
+sorting shape, layout fit); a routing that fails is skipped with the reason, nothing is created.
+`refer_group` and `refer_gc` go together (one alone = row invalid). The older `COPY_FROM_GROUP` /
+`COPY_FROM_GC` (same material) still work when `refer_group` / `refer_gc` are blank.
+
+**Material with no task list** (no routing at the plant): without the refer columns the **whole row**
+is skipped (routing, components, production version) with `no task list - fill refer_material /
+refer_group / refer_gc`. With them, CA01 types a **new group** on the initial screen: Dept letter
+(MD `M`, STP `S`, AS `A`, PLT `P`) + the first 7 characters of the material, e.g. `M5052200` for
+5052200400; it is shown on the Plan sheet (Warnings) before the run. Run `--dry-run` first: the
+Plan sheet lists these rows; fill the columns and run again. Details:
+`docs/architecture.md` section 9 "Copy from another material".
+
 
 | Option | Meaning |
 |---|---|
@@ -364,7 +387,7 @@ longer needed. UiPath keeps running until each Python branch is proven on SAP.
 |---|---|
 | SAP access | SAP GUI scripting from Python (as `SAP_automation`), not RFC / BAPI; SAP Logon connection `M04 [SSO]` |
 | Input | one Excel file, one row per request, `Action` column; deletes run before creates |
-| Copy source | a routing of the **same material**, chosen before the run from Snowflake (rules: `docs/verification.md` C), overridable per row |
+| Copy source | a routing of the **same material**, chosen before the run from Snowflake (rules: `docs/verification.md` C), overridable per row; another material's routing with `refer_material` / `refer_group` / `refer_gc` (keyed in by hand) |
 | Routing status | create: **4** = production / released (UiPath's label "status 1" is outdated); delete: deletion flag + **1** = inactive |
 | Snowflake lag (~15 min) | existing data comes from Snowflake; anything created in the same run (new group / counter) is read from the SAP screen |
 

@@ -99,7 +99,11 @@ class RequestWorkbook:
                       "Components for alt BOM", "New versions for alt BOM", "Existing versions"])
         for row in states:
             r, p = row.request, row.plan
-            copy_from = f"{p.copy_from.key} {p.copy_from.description}" if p.copy_from else ""
+            source = p.copy_from
+            copy_from = ""
+            if source:                      # another material's routing: its material in front
+                where = "" if source.key.material == r.material else f"{source.key.material} "
+                copy_from = f"{where}{source.key} {source.description}"
             sheet.append([
                 r.excel_row, r.action.value, r.dept.value, r.material, r.resource, r.tool,
                 ", ".join(p.steps), p.layout, copy_from, str(row.key) if row.key else "",

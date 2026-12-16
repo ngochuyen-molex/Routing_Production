@@ -794,10 +794,11 @@ Open items per step: `docs/verification.md` (the only checklist).
 
 ## 9. Open points
 
-### Copy from another material (user idea, logged 2026-11-17, not built)
+### Copy from another material (user idea 2026-11-17; decided and built 2026-12-15, SAP screen not run yet)
 
-**Status 2026-12-15:** analysis and database numbers below are done; nothing is built. Open questions
-are listed at the end of this section; the checklist item is in `docs/verification.md` (Business rules).
+**Status 2026-12-15:** analysis, database numbers and the decision below; built (planner, CA01, tests,
+dry run on Snowflake), not run on a real SAP screen yet. Open live checks are in
+`docs/verification.md` (Business rules).
 
 #### How "no task list" is seen today
 
@@ -887,109 +888,105 @@ GROUP BY 1 ORDER BY 1
 The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_ROUTING_OPERATIONS`,
 `SQL_MATERIALS_AT_PLANT`, `SQL_ROUTINGS_WITH_RESOURCE`); the one above is for analysis only.
 
-#### Decision: the copy source from another material is always keyed in by hand (2026-12-15, not built)
+#### Decision: the copy source from another material is always keyed in by hand (2026-12-15, built)
 
-The source is **never chosen automatically** from another material. The user looks at the candidate,
-checks it, and types it in the request file. An automatic pick (default sample per layout, single
-candidate) was designed and dropped, see `docs/archive.md` "Rejected: automatic copy source for
-materials without a task list" (full rules + why).
+The source is **never chosen automatically** from another material. The user looks at the candidate
+in the template's reference list, checks it, and types it in the request file. An automatic pick
+(default sample per layout, single candidate) was designed and dropped, see `docs/archive.md`
+"Rejected: automatic copy source for materials without a task list" (full rules + why).
 
-New request column `COPY_FROM_MATERIAL` (working name, the user called it `material_to_copy`), with
-the existing `COPY_FROM_GROUP` / `COPY_FROM_GC` as optional pins:
+Request columns (`model/requests.py`, `REFER_MATERIAL` / `REFER_GROUP` / `REFER_GC`), copied by the
+user from the reference list in the template:
 
 | Case | What happens |
 |---|---|
-| material **has** a task list, `COPY_FROM_MATERIAL` blank | current flow: copy from a routing of the **same** material, picked by the planner (or `COPY_FROM_GROUP` / `_GC`) |
-| `COPY_FROM_MATERIAL` **filled** (with or without a task list) | copy from **that** material. `COPY_FROM_GROUP` / `_GC` filled: exactly that routing; blank: the planner picks one of that material's routings with the usual rules. Either way the same checks as today: status 4, not flagged, trial / not trial as the resource, sorting shape, `check_layout_fit` |
-| material has **no** task list (states 1 + 2), `COPY_FROM_MATERIAL` blank | **whole row skipped** (rule below), reason `no task list - fill COPY_FROM_MATERIAL`. All departments, AS included |
-| the given source fails a check | row skipped with the check's reason (as for `COPY_FROM_GROUP` today); nothing is created |
+| material **has** a task list, `refer_*` blank | current flow: copy from a routing of the **same** material, picked by the planner (or `COPY_FROM_GROUP` / `_GC`, older columns, still read) |
+| `refer_material` + `refer_group` + `refer_gc` | copy **exactly that routing** (same or another material) |
+| `refer_material` only | the planner picks one of **that** material's routings with the usual rules |
+| `refer_group` without `refer_gc` (or the reverse) | row invalid (`RESULT_INPUT`): `refer_group and refer_gc must be filled together` |
+| any source | same checks as today: status 4, not flagged, trial / not trial as the resource, sorting shape, `check_layout_fit`; a failing source -> skip with the reason, e.g. `refer 5051096089 M0510960/99 not found`, nothing is created |
+| material has **no** task list (states 1 + 2), `refer_*` blank | **whole row skipped** (rule below): `no task list - fill refer_material / refer_group / refer_gc` on `CreateRouting`, `AllocateComponents` and `CreateProductionVersion`. All departments, AS included |
 
 How the user works with it:
 1. `routing run FILE --dry-run`: the Plan sheet and `RESULT_ROUTING` list the no-task-list rows
    before SAP is touched.
-2. Look up a suitable material (same department / layout, same resource or tool family, special
-   requests), fill `COPY_FROM_MATERIAL` (and `COPY_FROM_GROUP` / `_GC` to pin one routing).
+2. Pick a source in the template's reference list (same department / layout, same resource or tool
+   family, special requests), copy it into `refer_material` / `refer_group` / `refer_gc`.
 3. Run again (dry run first if wanted). The planner checks the source; the real run creates the
    routing, then components and production versions as for any Create. Rows already `Done` are
    left alone, so this also works as a rerun after a normal run.
 
-Build steps:
+Which SAP field gets which value (CA01, `sap/screens/ca01.py`):
 
-1. **Detect** in `CreateRouting.plan`: `ctx.routings(material)` has no routing at all (states 1 and 2;
-   the planner query covers this exactly, checked 2026-12-15: 6,583 materials with a routing in both
-   the planner query and the state query, 0 differences). Own skip reason, not the "none suitable"
-   text.
-2. **Read the source**: `Request.copy_from` may have another material (`COPY_FROM_MATERIAL`). The
-   planner loads that material's routings (`ctx.load_routings`) and applies the same rules
-   (`can_be_copied_for`, sorting shape, `check_layout_fit`).
-3. **SAP side**:
-   - copy dialog: "Select Object to be Copied" already types the **source** material
-     (`ca01.choose_copy_source` uses `source.material`); the copy list 2120 is matched by the
-     source's group + counter as today;
-   - **target group, must change**: `ca01.choose_target_group` today picks the **copy source's**
-     group in "Entry Option: Group", which is right only when source and target are the same
-     material. With another material it must be **the row material's own group** (when it has task
-     lists);
-   - **no task list**: no "Entry Option: Group" popup, SAP needs a **new group** typed in
-     `wnd[0]/usr/ctxt[5]` (UiPath, commented out "FOR NO TASK LIST ONLY": `"M" + first 7 characters
-     of the material`) - **confirm the naming rule in SAP before building**.
-4. **Later phases**: components and pv use the group / group counter read from the new routing
-   (as for any Create); the alt BOM is the row material's own.
-5. **States 3 and 4** (only flagged / no status 4) stay a skip with their own reason; reactivating a
-   flagged routing is a manual step (untick the deletion flag).
-6. **Template / docs**: add `COPY_FROM_MATERIAL` (and `COPY_FROM_GROUP` / `COPY_FROM_GC`, not in
-   `Routing_template.xlsx` today) to the request template and README.
+| Step | Field | Value |
+|---|---|---|
+| initial screen | `wnd[0]/usr/ctxt[0]` (`INIT_MATERIAL`) | the row's `Material` (the material the routing is **created for**) |
+| | `wnd[0]/usr/ctxt[1]` (`INIT_PLANT`) | `1901` |
+| | `wnd[0]/usr/ctxt[5]` (`CA01_NEW_GROUP`) | **only when the material has no task list**: the new group (rule below), `ca01.start(new_group=...)` |
+| | `wnd[0]/tbar[1]/btn[5]` | Copy from |
+| "Entry Option: Group" (table 2110, only when the row material has task lists) | group column | the group of the **new** routing: the row material's own group (`plan.target_group`), never another material's |
+| "Select Object to be Copied" | `wnd[1]/usr/ctxt[0]` (`COPY_MATERIAL`) | the **source** material: `refer_material`, else the row's |
+| copy list (table 2120) | group + counter | `refer_group` + `refer_gc`, else the planner's pick (matched by group + counter, not by name) |
 
-**Rule: no task list = skip the whole row, not only the routing (decided 2026-12-15).** A Create row
-for a material with no task list, and no `COPY_FROM_MATERIAL` to copy from, must not run anything else:
+Group of the new routing (`CreateRouting.plan`):
+- **source = row material** (as before): the source routing's group;
+- **source = another material, row material has task lists**: the row material's group. If its
+  routings are in **more than one group**, the row is skipped (`<material> has routings in N groups
+  (...): cannot choose the group for the new routing`) - never guessed (assumption 2026-12-15, the user
+  did not decide this case; change if a rule is agreed);
+- **no task list**: `entities.new_group_for(dept, material)` = Dept letter (MD `M`, STP `S`, AS `A`,
+  PLT `P`) + the **first 7 characters** of the material, e.g. MD 5052200400 -> `M5052200`; typed
+  automatically, shown on the Plan sheet (Warnings: `no task list: new group M5052200`). Decided by the
+  user 2026-12-15. **Note:** existing groups at 1901 mostly do **not** follow this: for 10-digit
+  materials, Dept letter + characters 2-8 matches 2,367 of 2,465 AS, 1,986 of 2,524 MD, 199 of 202 PLT,
+  132 of 189 STP groups; "first 7" matches 36 / 331 / 0 / 42 (e.g. 5051092689 has `M0510926`, the rule
+  gives `M5051092`). 1,166 of 2,781 groups are shared by several materials. Revisit if new groups
+  should look like the existing ones.
+
+Code (built 2026-12-15): `model/requests.py` (`refer_*`, `Request.source_material`),
+`model/entities.py` (`new_group_for`), `model/row_state.py` (`Plan.target_group`, `Plan.new_group`),
+`steps/routing.py` (`NO_TASK_LIST`, `source_text`, `CreateRouting.plan` / `run`),
+`steps/production_version.py` (`no_routing_reason`, also used by `steps/components.py`),
+`sap/screens/ca01.py` (`start(new_group=)`), `sap/elements.py` (`CA01_NEW_GROUP`),
+`pipelines/run.py` (refer materials loaded with the row materials, one query),
+`pipelines/workbook.py` (Plan sheet / `COPY_FROM_PLANNED` show `<material> <group>/<counter>` for
+another material). Tests: `tests/test_routing_run.py` "copy from another material". Dry run on real
+data (2026-12-15, 5052200400, no task list): without `refer_*` the whole row skipped; with
+`refer_material` 5051096089 the planner picked `5051096089 M0510960/12`, new group `M5052200`.
+
+Still to check on a real SAP screen (`docs/verification.md`):
+- CA01 accepts the group typed in `ctxt[5]` and shows **no** "Entry Option: Group" popup for a
+  material without a task list; what happens when that group already exists for other materials;
+- with another source material, "Select Object to be Copied" and the copy list 2120 appear as for
+  the same material;
+- the BOM popup ("Choose Alternative BOM") is the **row** material's.
+
+States 3 and 4 (only flagged / no status 4) are not "no task list": they stay a skip with their own
+reason; reactivating a flagged routing is a manual step (untick the deletion flag).
+
+**Rule: no task list = skip the whole row, not only the routing (decided 2026-12-15, built).** A Create
+row for a material with no task list, and no `refer_*` to copy from, must not run anything else:
 no routing, no component allocation, no production version, and no OpCenter file lines later (they need
 the group / group counter that does not exist). Each step shows `Skipped` with the same reason in its
 own result column (`RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02`), so the row is visible in the
 results and nothing is half done.
 
-Today this already happens through two other checks, but with a different reason on each step:
+Built: `CreateRouting.plan` sets `NO_TASK_LIST` (`no task list - fill refer_material / refer_group /
+refer_gc`); `AllocateComponents` and `CreateProductionVersion` already skip for "no routing"
+(`target_routing` is `None`, `CreateRouting` skipped) and now reuse that reason
+(`production_version.no_routing_reason`) instead of `no routing to allocate components to` /
+`no routing to attach the version to`. It is a check at planning time (Snowflake only); nothing is
+tried in SAP. With `refer_*` filled and valid, the row is no longer a no-task-list case and all steps
+run as for any Create.
 
-| Step | Why it skips now | Text in the result |
-|---|---|---|
-| `CreateRouting` | no routing to copy | `no normal (not TRIAL) routing of this material to copy from ...` |
-| `AllocateComponents` | `target_routing` is `None` and `CreateRouting` is skipped (`routing_created_this_run` false) | `no routing to allocate components to` |
-| `CreateProductionVersion` | same check | `no routing to attach the version to` |
+SAP UI elements involved are logged in `docs/uipath/ui_elements.md` (section 3.1: copy-from
+`tbar[1]/btn[5]`, copy dialog, popups 2110 / 2120, new-group field `ctxt[5]`; section 4: `ctxt[5]`
+as used by the Python version).
 
-To do when built: use one reason for all three (e.g. `no task list for this material`), set once by
-`CreateRouting.plan` and read by the later steps (`row.plan.skip`), so the Plan sheet and the result
-cells say the same thing. With `COPY_FROM_MATERIAL` filled and valid, the row is no longer a
-no-task-list case and all steps run as for any Create. Keep the skip as a check at planning time
-(Snowflake only); do not try it in SAP and fail there.
-
-SAP UI elements involved are already logged in `docs/uipath/ui_elements.md` (section 3.1: copy-from
-`tbar[1]/btn[5]`, copy dialog, popups 2110 / 2120, new-group field `ctxt[5]`). Anything new found
-when this is built goes into section 4 of that file (rule: log new UI elements).
-
-The copy-source override (section 0) gives flexibility, and should later also cover a routing of
-**another material**, e.g. when the material has **no task list yet** (no routing to copy from
-its own group). That is a branch of Create:
-
-| Case | Today | Later |
-|---|---|---|
-| material has routings | copy from the same material (planner pick or `COPY_FROM_GROUP` / `_GC`) | same |
-| material has **no** routing | Create is skipped: "no routing of this material to copy from" | copy from the routing given in a new column **`COPY_FROM_MATERIAL`** + `COPY_FROM_GROUP` / `_GC` |
-| user wants another material's routing on purpose | not possible | same new columns |
-
-What already supports it:
-- CA01 copy dialog types the source material (`sap/screens/ca01.choose_copy_source` uses
-  `source.material`), so the SAP side needs no new screen;
-- `RoutingKey` carries the material; the planner can load the other material's routings
-  (`Context.load_routings`) and check them with the same rules (`can_be_copied`, `check_layout_fit`).
-
-What is new / to decide then:
-- `Request.copy_from` with a material different from the row (read `COPY_FROM_MATERIAL`);
-- **no task list = no "Entry Option: Group" popup**: SAP needs a new group. UiPath had this
-  commented out: type `"M" + first 7 characters of the material` in `wnd[0]/usr/ctxt[5]`
-  ("FOR NO TASK LIST ONLY", `docs/uipath/ui_elements.md` 3.1) - confirm the group naming rule;
-- whether the planner may suggest a source from another material automatically (e.g. same
-  resource / tool family) or only use what the user types;
-- the copied routing's description / operations belong to the other material: check the layout
-  fit and that work centers / tools make sense for the new material.
+Origin: user idea of 2026-11-17 ("the copy-source override should also cover a routing of another
+material, e.g. when the material has no task list yet"). Its open questions are answered above:
+source keyed in by hand (`refer_*`, no automatic pick), new group = Dept letter + first 7 characters,
+target group = the row material's own, the copied routing gets the same structure checks.
 
 ### Backlog: side requests on top of the backbone (decided 2026-11-18)
 

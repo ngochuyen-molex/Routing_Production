@@ -12,6 +12,8 @@ from routing.model.entities import RoutingKey
 from routing.model.enums import Action, Dept
 
 ALL_BOM = "ALL BOM"
+# Create: the routing to copy, typed by the user from the template's reference list
+REFER_MATERIAL, REFER_GROUP, REFER_GC = "refer_material", "refer_group", "refer_gc"
 
 
 class InputError(ValueError):
@@ -110,8 +112,14 @@ class Request:
     resource: str
     tool: str = ""
     key: RoutingKey | None = None       # group / group counter given in the file
-    copy_from: RoutingKey | None = None # Create: COPY_FROM_GROUP / COPY_FROM_GC override in the file
+    copy_from: RoutingKey | None = None # Create: the routing to copy (refer_material / refer_group / refer_gc)
+    copy_from_material: str = ""        # Create: refer_material alone = copy one of this material's routings
     params: CreateParams | DeleteParams | AssignParams | ChangeParams | None = None
+
+    @property
+    def source_material(self):
+        """Material whose routing CA01 copies: refer_material, else the row's own material."""
+        return self.copy_from.material if self.copy_from else (self.copy_from_material or self.material)
 
 
 # ============================================================
@@ -218,10 +226,16 @@ def request_from_row(excel_row, values):
     group = _text(values, "group")
     counter = _text(values, "group counter").lstrip("0")
     key = RoutingKey(material, group, counter) if group and counter else None
-    copy_group = _text(values, "COPY_FROM_GROUP")
-    copy_counter = _text(values, "COPY_FROM_GC").lstrip("0")
-    copy_from = RoutingKey(material, copy_group, copy_counter) if copy_group and copy_counter else None
+    # copy source chosen by the user (from the template's list): refer_* columns; the older
+    # COPY_FROM_GROUP / COPY_FROM_GC (same material) are still read when refer_group / refer_gc are blank
+    copy_material = _text(values, REFER_MATERIAL).lstrip("0")
+    copy_group = _text(values, REFER_GROUP) or _text(values, "COPY_FROM_GROUP")
+    copy_counter = (_text(values, REFER_GC) or _text(values, "COPY_FROM_GC")).lstrip("0")
+    if bool(copy_group) != bool(copy_counter):
+        raise InputError(f"{REFER_GROUP} and {REFER_GC} must be filled together")
+    copy_from = RoutingKey(copy_material or material, copy_group, copy_counter) if copy_group else None
 
     return Request(excel_row=excel_row, action=action, dept=dept, material=material,
                    resource=resource, tool=clean_tool(values.get("Tool")), key=key,
-                   copy_from=copy_from, params=PARAM_READERS[action](values))
+                   copy_from=copy_from, copy_from_material=copy_material,
+                   params=PARAM_READERS[action](values))

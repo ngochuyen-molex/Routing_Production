@@ -120,7 +120,7 @@ def test_trial_resource_only_finds_and_copies_trial_routings():
     assert new_trial.plan.copy_from.key.counter == "20"
     # COPY_FROM a normal routing for a trial resource (and the reverse) is refused
     wrong = plan_steps(create_row(Resource="MDTRIAL", Tool="L505276Z", COPY_FROM_GROUP="M0527609", COPY_FROM_GC="15"), ctx)
-    assert wrong.plan.skip["CreateRouting"] == "COPY_FROM M0527609/15 must be a trial routing, status 4, not flagged"
+    assert wrong.plan.skip["CreateRouting"] == "refer M0527609/15 must be a trial routing, status 4, not flagged"
     # no trial routing of the material at all -> skipped, never falls back to a normal one
     none = plan_steps(create_row(Resource="MDTRIAL", Tool="L505276Z"), FakeContext({MAT: [normal]}))
     assert none.plan.skip["CreateRouting"].startswith("no trial routing of this material to copy from")
@@ -644,7 +644,7 @@ def test_copy_source_sorting_shape_comes_from_operations_not_name():
     assert plan_steps(create_row(), ctx).plan.copy_from.key.counter == "15"            # newest without YMHI op
     # override with the wrong shape is refused, not just warned
     wrong = plan_steps(create_row(COPY_FROM_GROUP="M0527609", COPY_FROM_GC="15", **sorting), ctx)
-    assert wrong.plan.skip["CreateRouting"] == "COPY_FROM M0527609/15 must be a routing with a YMHI sorting step"
+    assert wrong.plan.skip["CreateRouting"] == "refer M0527609/15 must be a routing with a YMHI sorting step"
     # no routing with a sorting step at all -> skip with the reason
     none = plan_steps(create_row(**sorting), FakeContext({MAT: [plain, named_only]}))
     assert "with a YMHI sorting step" in none.plan.skip["CreateRouting"]
@@ -656,6 +656,110 @@ def test_copy_source_prefers_same_sorting_work_center():
     routings = MaterialRoutings(MAT, (routing("13", "a", MOLD_LUBE), routing("17", "b", ymhi4)))
     assert routings.copy_source(lambda r: True, needs_sorting=True, sorting="YMHI-1").key.counter == "13"
     assert routings.copy_source(lambda r: True, needs_sorting=True, sorting="YMHI-4").key.counter == "17"
+
+
+# ---------------------------------------------------------------- copy from another material (refer_*)
+OTHER = "5052761389"
+
+
+def other_routing(counter, description="MF15-17 - L505276A", ops=MOLD, group="M0527613"):
+    return Routing(RoutingKey(OTHER, group, counter), description, "4", False,
+                   tuple(Operation(op[0], op[1], op[2], parent=op[3] if len(op) > 3 else "") for op in ops))
+
+
+def test_refer_columns_are_read():
+    request = request_from_row(2, create_row(refer_material=OTHER, refer_group="M0527613", refer_gc="011"))
+    assert request.copy_from == RoutingKey(OTHER, "M0527613", "11") and request.source_material == OTHER
+    only_material = request_from_row(2, create_row(refer_material=OTHER))
+    assert only_material.copy_from is None and only_material.source_material == OTHER
+    old = request_from_row(2, create_row(COPY_FROM_GROUP="M0527609", COPY_FROM_GC="15"))  # older columns
+    assert old.copy_from == RoutingKey(MAT, "M0527609", "15") and old.source_material == MAT
+    with pytest.raises(InputError, match="refer_group and refer_gc must be filled together"):
+        request_from_row(2, create_row(refer_material=OTHER, refer_group="M0527613"))
+
+
+def test_no_task_list_without_refer_skips_the_whole_row():
+    from routing.steps.routing import NO_TASK_LIST
+    row = plan_steps(create_row(), FakeContext({MAT: []}))
+    assert row.plan.skip == {"CreateRouting": NO_TASK_LIST, "AllocateComponents": NO_TASK_LIST,
+                             "CreateProductionVersion": NO_TASK_LIST}
+    assert NO_TASK_LIST == "no task list - fill refer_material / refer_group / refer_gc"
+
+
+def test_no_task_list_copies_the_refer_routing_into_a_new_group():
+    ctx = FakeContext({MAT: [], OTHER: [other_routing("11"), other_routing("12")]})
+    row = plan_steps(create_row(refer_material=OTHER, refer_group="M0527613", refer_gc="11"), ctx)
+    assert row.plan.copy_from.key == RoutingKey(OTHER, "M0527613", "11")         # exactly the user's choice
+    assert (row.plan.new_group, row.plan.target_group) == ("M5052760", "")       # Dept letter + first 7
+    assert "no task list: new group M5052760" in row.plan.warnings
+    assert "CreateRouting" not in row.plan.skip and "CreateProductionVersion" not in row.plan.skip
+    # refer_material only: the planner picks one of that material's routings with the usual rules
+    auto = plan_steps(create_row(refer_material=OTHER), ctx)
+    assert auto.plan.copy_from.key == RoutingKey(OTHER, "M0527613", "12")        # newest that fits
+
+
+def test_refer_routing_gets_the_same_checks():
+    ctx = FakeContext({MAT: [], OTHER: [other_routing("11", ops=MOLD_LUBE)]})
+    missing = plan_steps(create_row(refer_material=OTHER, refer_group="M0527613", refer_gc="99"), ctx)
+    assert missing.plan.skip["CreateRouting"] == f"refer {OTHER} M0527613/99 not found"
+    shape = plan_steps(create_row(refer_material=OTHER, refer_group="M0527613", refer_gc="11"), ctx)
+    assert shape.plan.skip["CreateRouting"] == f"refer {OTHER} M0527613/11 must be a routing without a YMHI sorting step"
+    none = plan_steps(create_row(refer_material=OTHER), ctx)
+    assert none.plan.skip["CreateRouting"].startswith(f"no normal (not TRIAL) routing of {OTHER} to copy from")
+
+
+def test_refer_for_a_material_with_routings_keeps_its_own_group():
+    own = routing("15", "MF15-17 - 5052760989 - L505276X", MOLD)                 # does not match the row
+    ctx = FakeContext({MAT: [own], OTHER: [other_routing("11")]})
+    row = plan_steps(create_row(refer_material=OTHER, refer_group="M0527613", refer_gc="11"), ctx)
+    assert row.plan.copy_from.key.material == OTHER
+    assert (row.plan.target_group, row.plan.new_group) == ("M0527609", "")       # row material's group
+    # same material (no refer): the copy source's group, as before
+    assert plan_steps(create_row(), ctx).plan.target_group == "M0527609"
+    # the row material in two groups: never guessed
+    two = FakeContext({MAT: [own, routing("3", "x", MOLD, group="M0527699")], OTHER: [other_routing("11")]})
+    skipped = plan_steps(create_row(refer_material=OTHER), two)
+    assert skipped.plan.skip["CreateRouting"] == (f"{MAT} has routings in 2 groups (M0527609, M0527699): "
+                                                  "cannot choose the group for the new routing")
+
+
+def test_ca01_start_types_the_new_group_only_when_given():
+    from routing.sap import elements as el
+    from routing.sap.screens import ca01
+    from routing.sap.session import SapSession
+
+    def start(**kwargs):
+        fake = FakeSap({"wnd[0]": "", el.OKCODE: "", el.STATUS_BAR: "", el.INIT_MATERIAL: "", el.INIT_PLANT: "",
+                        el.CA01_NEW_GROUP: "", el.CA01_COPY_FROM: ""})
+        ca01.start(SapSession(fake), MAT, "1901", **kwargs)
+        return fake
+
+    fake = start(new_group="M5052760")
+    assert fake.elements[el.INIT_MATERIAL].text == MAT                        # the material being created
+    assert fake.elements[el.CA01_NEW_GROUP].text == "M5052760"
+    assert start().elements[el.CA01_NEW_GROUP].text == ""                     # task list exists: untouched
+
+
+def test_create_run_passes_target_group_source_and_source_count(monkeypatch):
+    from routing.steps import routing as routing_steps
+    calls = []
+
+    class Stop(Exception):
+        pass
+
+    monkeypatch.setattr(routing_steps.ca01, "start",
+                        lambda sap, material, plant, new_group="": calls.append(("start", material, new_group)))
+    monkeypatch.setattr(routing_steps.ca01, "choose_target_group", lambda sap, group: calls.append(("group", group)))
+    monkeypatch.setattr(routing_steps.ca01, "choose_copy_source",
+                        lambda sap, source, count, plant: calls.append(("copy", source, count)) or "")
+    monkeypatch.setattr(routing_steps.ca01, "choose_alt_bom", lambda sap, alt: (_ for _ in ()).throw(Stop()))
+
+    ctx = FakeContext({MAT: [], OTHER: [other_routing("11"), other_routing("12")]}, sap=object())
+    row = plan_steps(create_row(refer_material=OTHER, refer_group="M0527613", refer_gc="11"), ctx)
+    with pytest.raises(Stop):
+        routing_steps.CreateRouting().run(row, ctx)
+    assert calls == [("start", MAT, "M5052760"), ("group", "M5052760"),
+                     ("copy", RoutingKey(OTHER, "M0527613", "11"), 2)]          # count of the SOURCE material
 
 
 # ---------------------------------------------------------------- BOM allocation (as SAP_automation)

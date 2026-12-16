@@ -132,7 +132,7 @@ def test_create_copy_from_that_does_not_fit_is_skipped():
     row = plan_steps(create_row(Material=md.key.material, Resource="MF50-02", COPY_FROM_GROUP="M5591712",
                                 COPY_FROM_GC="98"), ctx)
     assert row.plan.skip["CreateRouting"] == "copy source M5591712/98 does not fit MD: 4 rows, expected 5"
-    assert row.plan.warnings[0].startswith("COPY_FROM M5591712/98: 0005 PP07 TMC")
+    assert row.plan.warnings[0].startswith("refer M5591712/98: 0005 PP07 TMC")
     auto = plan_steps(create_row(Material=md.key.material, Resource="MF50-02"), ctx)
     assert auto.plan.copy_from.key.counter == "99"     # the fitting one, never the newer misfit
 

@@ -12,7 +12,9 @@ class Plan:
     """Decided before SAP is touched (Snowflake only)."""
     steps: list[str] = field(default_factory=list)
     layout: str = ""                                   # layout id, e.g. "MD_SORTING"
-    copy_from: Routing | None = None                   # create: routing of the same material to copy
+    copy_from: Routing | None = None                   # create: routing to copy (same material or refer_material)
+    target_group: str = ""                             # create: group of the new routing ("Entry Option: Group")
+    new_group: str = ""                                # create, no task list: group typed on the CA01 initial screen
     target: Routing | None = None                      # the routing the row works on (existing or just created)
     alt_boms: list[int] = field(default_factory=list)  # pv phase: alt BOMs that still need a version
     component_alt_boms: list[int] = field(default_factory=list)   # components phase: alt BOMs to allocate

@@ -8,7 +8,7 @@ from routing.model.enums import Action, OperationRole
 from routing.model.result import StepResult
 from routing.sap.screens import ca02, components
 from routing.steps.base import Step
-from routing.steps.production_version import routing_created_this_run, target_routing
+from routing.steps.production_version import no_routing_reason, routing_created_this_run, target_routing
 from routing.steps.routing import single_routing
 
 # Operation per unassigned component (first match wins), from SAP_automation/change_bom/routing.py:
@@ -55,7 +55,7 @@ class AllocateComponents(Step):
                 return
             row.key, plan.target = target.key, target
         if target_routing(row, ctx) is None and not routing_created_this_run(row):
-            plan.skip[self.name] = "no routing to allocate components to"
+            plan.skip[self.name] = no_routing_reason(row, "no routing to allocate components to")
             return
         active = ctx.alt_boms(request.material)
         choice = request.params.alt_bom

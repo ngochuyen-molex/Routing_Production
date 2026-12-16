@@ -1,7 +1,8 @@
 ## Rejected: automatic copy source for materials without a task list (2026-12-15)
 
 Designed in a session on 2026-12-15 and **not pursued**. Kept so it can be looked at again. The
-decided approach (copy source always keyed in by hand, `COPY_FROM_MATERIAL`) is in
+decided approach (copy source always keyed in by hand, `refer_material` / `refer_group` /
+`refer_gc`, built 2026-12-15) is in
 `docs/architecture.md` section 9, "Copy from another material".
 
 ### Background
@@ -25,7 +26,7 @@ choose a routing of **another** material as the source.
 
 ### The automatic design
 
-Column `COPY_FROM_MATERIAL` (user's working name `material_to_copy`), plus:
+Column `COPY_FROM_MATERIAL` (user's working name `material_to_copy`; built as `refer_material`), plus:
 
 | Case | What would happen |
 |---|---|
@@ -68,7 +69,7 @@ approach too).
 
 Keep the manual column as the override, add the automatic pick only for one department at a time,
 write the picked source to an information column first ("suggested, not used") and let the user copy
-it into `COPY_FROM_MATERIAL` - that keeps the control the user asked for and still saves the search.
+it into `refer_material` / `refer_group` / `refer_gc` - that keeps the control the user asked for and still saves the search.
 
 ## Archived: pre-UiPath checks (2026-11-27)
 

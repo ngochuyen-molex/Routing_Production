@@ -54,7 +54,8 @@ def parse_rows(rows, only=None, row_numbers=None):
 
 def plan_rows(states, ctx, phases=PHASES, recipes=recipe_book.RECIPES):
     materials = [s.request.material for s in states]
-    ctx.load_routings(materials)
+    # + the refer_material of Create rows (copy source of another material), one query for all
+    ctx.load_routings(materials + [s.request.source_material for s in states])
     ctx.load_material_status(materials)
     changes = [s.request.material for s in states if s.request.action is Action.CHANGE]
     if changes:

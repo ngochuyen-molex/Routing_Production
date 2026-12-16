@@ -16,6 +16,7 @@ POPUP_NO = "wnd[1]/usr/btnSPOP-OPTION2"      # second button
 # ------------------------------------------------------------ CA01 / CA02 initial screen
 INIT_MATERIAL = "wnd[0]/usr/ctxt[0]"
 INIT_PLANT = "wnd[0]/usr/ctxt[1]"
+CA01_NEW_GROUP = "wnd[0]/usr/ctxt[5]"           # CA01 initial screen, group: only for a material without a task list
 CA01_COPY_FROM = "wnd[0]/tbar[1]/btn[5]"
 
 #first popup

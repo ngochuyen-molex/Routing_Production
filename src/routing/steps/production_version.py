@@ -5,6 +5,13 @@ from routing.model.enums import Action, Dept
 from routing.model.result import StepResult
 from routing.sap.screens import mm02
 from routing.steps.base import Step
+from routing.steps.routing import NO_TASK_LIST
+
+
+def no_routing_reason(row, reason):
+    """Skip text for a later step without a routing: the material's 'no task list' reason when the
+    routing step stopped for it (the whole row then says the same), else `reason`."""
+    return NO_TASK_LIST if row.plan.skip.get("CreateRouting") == NO_TASK_LIST else reason
 
 
 def version_text(row, routing, alt_bom):
@@ -55,7 +62,7 @@ class CreateProductionVersion(Step):
 
         routing = target_routing(row, ctx)
         if routing is None and not routing_created_this_run(row):
-            plan.skip[self.name] = "no routing to attach the version to"
+            plan.skip[self.name] = no_routing_reason(row, "no routing to attach the version to")
             return
         if routing is not None:
             if routing.is_trial:

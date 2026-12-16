@@ -1,4 +1,5 @@
-"""CA01 - create routing by copying a routing of the same material (docs/uipath_flows.md 3)."""
+"""CA01 - create routing by copying a routing of the same material or of another one
+(refer_material) (docs/uipath_flows.md 3, docs/architecture.md section 9)."""
 from routing.core.config import PLANT
 from routing.model.entities import RoutingKey
 from routing.sap import elements as el
@@ -11,18 +12,23 @@ def _counter(value):
     return str(value).strip().lstrip("0") or "0"
 
 
-def start(sap, material, plant=PLANT):
-    """CA01 initial screen: material + plant, then Copy from."""
+def start(sap, material, plant=PLANT, new_group=""):
+    """CA01 initial screen: the material to CREATE the routing for (the row's material) + plant,
+    then Copy from. new_group: material without a task list -> its first group, typed here (UiPath
+    'FOR NO TASK LIST ONLY'); then SAP shows no 'Entry Option: Group' popup."""
     sap.start_transaction("CA01")
     sap.set_text(el.INIT_MATERIAL, material)
     sap.set_text(el.INIT_PLANT, plant)
+    if new_group:
+        sap.set_text(el.CA01_NEW_GROUP, new_group)
     sap.press(el.CA01_COPY_FROM)
     sap.check_initial(f"CA01 {material}")
 
 
 def choose_target_group(sap, group):
-    """'Entry Option: Group' popup (material already has groups): the new counter goes into `group`.
-    No popup = SAP proposes the group itself."""
+    """'Entry Option: Group' popup (the ROW material already has groups): the new counter goes into
+    `group` (one of the row material's groups, never the copy source's of another material).
+    No popup = SAP proposes the group itself / a new group was typed on the initial screen."""
     if not sap.exists(el.GROUP_POPUP_TABLE):
         return
     row = table.find_row(sap, el.GROUP_POPUP_TABLE,
@@ -36,11 +42,12 @@ def choose_copy_source(sap, source: RoutingKey, routing_count, plant=PLANT):
     """Copy dialog after 'Copy from', as UiPath find_valid_routing_tocopy. Each screen may or may not
     appear:
       'Select Type' popup         -> Continue
-      'Select Object to be Copied' -> material + plant, Continue
-      copy list (2120)            -> pick the source by group + counter (UiPath: first status-4 row)
+      'Select Object to be Copied' -> the SOURCE material (refer_material or the row's own) + plant
+      copy list (2120)            -> pick the source by group + counter (refer_group / refer_gc or
+                                     the planner's pick; UiPath: first status-4 row)
       none of them                -> SAP copied the only routing of the material itself and goes on
                                      (BOM popup / header); only accepted when the material has 1 routing
-    routing_count = routings of the material in SAP (Snowflake). Returns a note ('' normally)."""
+    routing_count = routings of the source material in SAP (Snowflake). Returns a note ('' normally)."""
     if sap.window_title(1) == el.TITLE_SELECT_TYPE:
         sap.press(el.COPY_SELECT_TYPE_CONTINUE)
     if sap.exists(el.COPY_MATERIAL):

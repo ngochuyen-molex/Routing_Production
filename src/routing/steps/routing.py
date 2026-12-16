@@ -3,9 +3,10 @@ from dataclasses import replace
 
 from routing.layouts import select as layouts
 from routing.layouts.catalog import CAPACITY_X_CAVITY, MACHINE_NAME
-from routing.model.entities import Routing, RoutingKey, RoutingValues, is_trial_resource
+from routing.model.entities import Routing, RoutingKey, RoutingValues, is_trial_resource, new_group_for
 from routing.model.enums import Action, Dept
 from routing.model.enums import OperationRole as Role
+from routing.model.requests import REFER_GC, REFER_GROUP, REFER_MATERIAL
 from routing.model.result import StepResult
 from routing.sap import elements as el
 from routing.sap.screens import ca01, ca02, operations
@@ -13,6 +14,13 @@ from routing.sap.session import SapError
 from routing.steps.base import Step
 
 CREATE_STATUS = "4"         # production / released (README.md Background, decisions)
+# material without any routing (docs/architecture.md section 9): every step of the row is skipped
+NO_TASK_LIST = f"no task list - fill {REFER_MATERIAL} / {REFER_GROUP} / {REFER_GC}"
+
+
+def source_text(key, row_material):
+    """'M0527609/15' for a routing of the row's material, '5051092689 M0510926/11' for another one."""
+    return str(key) if key.material == row_material else f"{key.material} {key}"
 
 
 def matching_routings(row, routings):
@@ -41,7 +49,8 @@ def single_routing(row, routings):
 
 
 class CreateRouting(Step):
-    """CA01: copy a routing of the same material, type the layout's values, status 4, save."""
+    """CA01: copy a routing (of the same material, or of refer_material), type the layout's values,
+    status 4, save."""
     name, phase = "CreateRouting", "routing"
 
     def applies(self, row):
@@ -56,6 +65,10 @@ class CreateRouting(Step):
             row.key, plan.target = existing.key, existing    # later phases use the existing routing
             plan.skip[self.name] = (f"routing inactive {existing.key}, untick the deletion flag"
                                     if existing.deleted else f"routing already exists {existing.key}")
+            return
+        if not routings.routings and request.source_material == request.material:
+            # no task list and nothing to copy: the whole row waits for the user's choice
+            plan.skip[self.name] = NO_TASK_LIST
             return
 
         layout = layouts.layout_for(request)
@@ -73,29 +86,48 @@ class CreateRouting(Step):
         needs_sorting = bool(request.params.sorting)
         shape = "with a YMHI sorting step" if needs_sorting else "without a YMHI sorting step"
         kind = "trial routing" if is_trial_resource(request.resource) else "normal (not TRIAL) routing"
-        if request.copy_from:                            # the user's choice in COPY_FROM_GROUP / _GC
-            source = routings.get(request.copy_from)
+        source_material = request.source_material
+        other = source_material != request.material           # copy from another material (refer_material)
+        sources = ctx.routings(source_material)
+        if request.copy_from:                            # the user's choice: refer_* (or COPY_FROM_*) columns
+            name = source_text(request.copy_from, request.material)
+            source = sources.get(request.copy_from)
             if source is None or not source.can_be_copied_for(request.resource):
-                plan.skip[self.name] = (f"COPY_FROM {request.copy_from} "
+                plan.skip[self.name] = (f"refer {name} "
                                         + ("not found" if source is None
                                            else f"must be a {kind}, status 4, not flagged"))
                 return
             if source.has_sorting != needs_sorting:      # rows would shift: never copy the wrong shape
-                plan.skip[self.name] = f"COPY_FROM {request.copy_from} must be a routing {shape}"
+                plan.skip[self.name] = f"refer {name} must be a routing {shape}"
                 return
             misfit = layouts.check_layout_fit(layout, source)
             if misfit:                                   # values would land on the wrong rows
                 plan.skip[self.name] = misfit[0]
-                plan.warnings.append(f"COPY_FROM {source.key}: {layouts.overview_text(source)}")
+                plan.warnings.append(f"refer {name}: {layouts.overview_text(source)}")
                 return
         else:
-            source = routings.copy_source(fits=lambda r: not layouts.check_layout_fit(layout, r),
-                                          resource=request.resource, needs_sorting=needs_sorting,
-                                          sorting=request.params.sorting)
+            source = sources.copy_source(fits=lambda r: not layouts.check_layout_fit(layout, r),
+                                         resource=request.resource, needs_sorting=needs_sorting,
+                                         sorting=request.params.sorting)
             if source is None:
-                plan.skip[self.name] = (f"no {kind} of this material to copy from {shape} "
+                whose = source_material if other else "this material"
+                plan.skip[self.name] = (f"no {kind} of {whose} to copy from {shape} "
                                         f"(status 4, not flagged, layout {layout.id})")
                 return
+
+        # group of the new routing: "Entry Option: Group" lists the ROW material's groups
+        if not routings.routings:                        # no task list: new group on the initial screen
+            plan.new_group = new_group_for(request.dept, request.material)
+            plan.warnings.append(f"no task list: new group {plan.new_group}")
+        elif not other:
+            plan.target_group = source.key.group
+        else:
+            groups = sorted({r.key.group for r in routings.routings})
+            if len(groups) > 1:                          # never guess which family group it belongs to
+                plan.skip[self.name] = (f"{request.material} has routings in {len(groups)} groups "
+                                        f"({', '.join(groups)}): cannot choose the group for the new routing")
+                return
+            plan.target_group = groups[0]
         plan.copy_from = source
         if ("YMHI" in source.description.upper()) != source.has_sorting:
             plan.warnings.append(f"copy source {source.key}: name and operations disagree about YMHI "
@@ -108,9 +140,10 @@ class CreateRouting(Step):
         layout = layouts.LAYOUTS[plan.layout]
         source = plan.copy_from.key
 
-        ca01.start(sap, request.material, ctx.plant)
-        ca01.choose_target_group(sap, source.group)
-        note = ca01.choose_copy_source(sap, source, len(ctx.routings(request.material).routings), ctx.plant)
+        ca01.start(sap, request.material, ctx.plant, new_group=plan.new_group)
+        ca01.choose_target_group(sap, plan.target_group or plan.new_group)
+        # the copy list shows the SOURCE material's routings: its count decides "no list" is fine
+        note = ca01.choose_copy_source(sap, source, len(ctx.routings(source.material).routings), ctx.plant)
         # BOM popup while copying: the row's alt BOM, for ALL BOM the first active one
         ca01.choose_alt_bom(sap, request.params.alt_bom.number or next(iter(ctx.alt_boms(request.material)), 1))
         text = layouts.description(layout, request)
@@ -140,7 +173,8 @@ class CreateRouting(Step):
         row.key = RoutingKey(request.material, group, counter)
         # not in Snowflake yet: later phases (components, pv) use this in-memory routing
         row.plan.target = Routing(row.key, text, CREATE_STATUS)
-        text_done = f"{row.key} copied from {source}" + (f" ({note})" if note else "")
+        text_done = (f"{row.key} copied from {source_text(source, request.material)}"
+                     + (f" ({note})" if note else ""))
         return StepResult.done(f"{text_done}. {message}" if message else text_done)
 
 
