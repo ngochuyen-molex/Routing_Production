@@ -325,7 +325,8 @@ def test_old_uipath_progress_is_ignored_and_results_use_short_columns(tmp_path):
     assert [sheet.cell(2, header.index(c) + 1).value for c in ("RESULT_ROUTING", "RESULT_COMPALLOC", "RESULT_MM02")] \
         == ["Done: M0527609/20", "Done: B1 0020: 3", "Skipped: versions exist"]
     runner.run(path, ctx=FakeContext({}), recipes={Action.CREATE: [routing_step, comp_step, pv_step]})
-    assert (routing_step.calls, comp_step.calls, pv_step.calls) == (1, 1, 1)        # rerun: nothing repeated
+    assert (routing_step.calls, comp_step.calls, pv_step.calls) == (1, 1, 2)        # rerun: Done not repeated,
+                                                                                    # Skipped checked again
 
 
 # ---------------------------------------------------------------- SAP screens with a fake session
@@ -1098,3 +1099,44 @@ def test_routing_result_is_just_done_when_sap_confirms_the_save():
                                 "and material 5051092689.")
     assert routing_saved("M0510926/11 inactive", "No changes made").cell() == \
         "Done: save not confirmed (No changes made)"
+
+
+def test_inactivate_skips_only_when_flagged_and_status_1():
+    cases = {(" ", "4"): None, (" ", "1"): None, ("X", "4"): None, ("X", "1"): "already inactive M0527609/13"}
+    for (flag, status), expected in cases.items():
+        target = routing("13", "MN15-14 - L505276B", MOLD_LUBE, status=status, deleted=flag == "X")
+        ctx = FakeContext({MAT: [target]})
+        row = runner.RowState(request=request_from_row(2, {"Action": "Delete", "Dept": "MD", "Material": MAT,
+                                                           "Resource": "MN15-14", "Tool": "L505276B"}))
+        InactivateRouting().plan(row, ctx)
+        assert row.plan.skip.get("InactivateRouting") == expected, (flag, status)
+
+
+def test_rerun_plans_skipped_steps_again(tmp_path):
+    from routing.steps.routing import NO_TASK_LIST
+
+    path = tmp_path / "requests.xlsx"
+    write_book(path, [create_row()])
+    step = RecordingStep("CreateRouting", "routing", StepResult.done("created"))
+    step.plan = lambda row, ctx: (row.plan.skip.__setitem__(step.name, NO_TASK_LIST)
+                                  if not row.request.copy_from else None)
+    runner.run(path, ctx=FakeContext({}), recipes={Action.CREATE: [step]})
+    sheet_col = lambda: [c.value for c in load_workbook(path).active[1]].index("RESULT_ROUTING") + 1
+    assert load_workbook(path).active.cell(2, sheet_col()).value == f"Skipped: {NO_TASK_LIST}"
+    assert step.calls == 0
+
+    runner.run(path, ctx=FakeContext({}), recipes={Action.CREATE: [step]})       # nothing filled: same skip
+    assert step.calls == 0
+
+    book = load_workbook(path)                                                   # user fills refer_* and reruns
+    sheet = book.active
+    header = [c.value for c in sheet[1]]
+    for name, value in (("refer_material", OTHER), ("refer_group", "M0527613"), ("refer_gc", "11")):
+        col = header.index(name) + 1 if name in header else sheet.max_column + 1
+        sheet.cell(1, col, name)
+        sheet.cell(2, col, value)
+        header = [c.value for c in sheet[1]]
+    book.save(path)
+    runner.run(path, ctx=FakeContext({}), recipes={Action.CREATE: [step]})
+    assert step.calls == 1
+    assert load_workbook(path).active.cell(2, sheet_col()).value == "Done: created"

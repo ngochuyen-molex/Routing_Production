@@ -178,6 +178,7 @@ class CreateRouting(Step):
         return routing_saved(text_done, message)
 
 
+INACTIVE_STATUS = "1"
 SAVED_TEXT = "routing was saved"        # CA01 / CA02 status bar after a save, e.g. "Routing was saved with group ..."
 
 
@@ -202,7 +203,9 @@ class InactivateRouting(Step):
             row.plan.skip[self.name] = reason
             return
         row.key, row.plan.target = target.key, target
-        if target.deleted:
+        # inactive = deletion flag AND status 1; flagged but still status 4 runs (the flag is only
+        # ever ticked, never unticked: ca02.set_inactive), so the status becomes 1
+        if target.deleted and target.status == INACTIVE_STATUS:
             row.plan.skip[self.name] = f"already inactive {target.key}"
 
     def run(self, row, ctx):

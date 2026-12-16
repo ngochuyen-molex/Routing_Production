@@ -1,7 +1,7 @@
 """`routing run`: plan every row (Snowflake), then run the steps phase by phase (docs/architecture.md 6.7)."""
 from dataclasses import dataclass, field
 
-from routing.model.enums import PHASES, Action
+from routing.model.enums import PHASES, Action, Status
 from routing.model.requests import InputError, request_from_row
 from routing.model.result import StepResult
 from routing.model.row_state import InvalidRow, RowState
@@ -169,7 +169,10 @@ def run(path, phases=PHASES, only=None, rows=None, dry_run=False, slow=False, sh
     states, invalid = parse_rows(book.rows(), only=only, row_numbers=rows)
     values_by_row = dict(book.rows())
     for row in states:
-        row.results = book.previous_results(values_by_row[row.request.excel_row], step_names)
+        # Done stays done; a Skipped step is planned again, so a fixed input (refer_* columns,
+        # group / group counter, Tool) runs it - unchanged inputs give the same skip
+        previous = book.previous_results(values_by_row[row.request.excel_row], step_names)
+        row.results = {name: r for name, r in previous.items() if r.status is not Status.SKIPPED}
 
     own_ctx = ctx is None
     ctx = ctx or Context(dry_run=dry_run, slow=slow)

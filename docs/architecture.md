@@ -810,13 +810,35 @@ when SAP warned. Skips and failures keep their reason. The full text is in the R
 | Status in a result column | Meaning | On a rerun |
 |---|---|---|
 | `Done` (+ detail, e.g. `Done: 0006 (B2)`) | step finished in SAP / file | skipped |
-| `Skipped: <reason>` (e.g. `Skipped: routing not found`, `Skipped: material status E3 (not active in this plant)`) | nothing to do, final | skipped |
+| `Skipped: <reason>` (e.g. `Skipped: routing not found`, `Skipped: material status E3 (not active in this plant)`) | nothing to do with the current input | **planned again** (decided 2026-12-16): same input -> same skip, SAP not opened; fixed input (refer_*, group / group counter, Tool, ...) -> runs |
 | `Failed: <message>` | error, SAP status bar text included | **run again** |
 | blank | not run yet | run |
 
 A row whose step failed does not continue to the later phases (no production version for a
 routing that was not created). Exception: `AllocateComponents` has `blocks_later = False`, so a
-failed component allocation still lets MM02 run (the routing exists). To force a step again, clear its result cell.
+failed component allocation still lets MM02 run (the routing exists). To force a Done step again, clear its result cell.
+
+Typical case for the re-plan of Skipped: `Skipped: no task list - fill refer_material / refer_group /
+refer_gc` -> open the file, fill the refer columns, run the same command. A skip decided inside SAP
+(`versions already gone in SAP`, material refused by SAP) has no planning reason, so that step opens
+SAP again on the rerun and normally skips again.
+
+#### What a Failed step looks like
+
+A step is `Failed` when something goes wrong while SAP is driven. The runner logs the SAP screen and
+status bar, leaves SAP **without saving** (`safe_run` -> `SapSession.reset`) and goes on with the
+next row; the step runs again on the next run. Groups (texts from `sap/screens/*.py`, `sap/session.py`):
+
+| Group | Example cell text |
+|---|---|
+| SAP error in the status bar | `Failed: Save routing M0510960/15: Group ME31 locked by user` |
+| expected screen / popup not shown | `Failed: BOM popup not shown, but material has 2 active alt BOMs (wnd[0] 'Routing Change: Material Component Overview')` |
+| SAP screen disagrees with Snowflake | `Failed: Group counter 13 not in the header list of M0527609`, `Failed: Production version 0005 has text '...', expected '...'` |
+| unexpected popup / element missing | `Failed: Popup after Save of production versions of ...: ...`, `Failed: SAP element not found: ...` |
+
+Also: `Failed: planning failed: ...` (the planner crashed for that step). When a blocking step
+failed, the later phases of the row are `Not run` (summary only, cells stay blank). If SAP cannot
+be reset the whole run stops (`RUN STOPPED`); finished steps are kept.
 
 Differences from UiPath, on purpose:
 - one column per kind of work instead of one shared `progress` text that the next step overwrites;

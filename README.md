@@ -323,8 +323,10 @@ name (e.g. two `Priority` columns) is ignored - only the first one is read.
 | sheet **Plan** | the plan of the last run (replaced each run) |
 | sheet **Run log** | one line per step: time, row, material, step, status, message |
 
-Each result cell is `Done: ...`, `Skipped: ...` or `Failed: ...`. **Re-running is safe**: Done and
-Skipped steps are not run again, Failed ones are retried - fix the cause and run the same command.
+Each result cell is `Done: ...`, `Skipped: ...` or `Failed: ...`. **Re-running is safe**: Done steps
+are not run again; Skipped steps are planned again (same input -> same skip, fixed input -> runs, e.g.
+after filling `refer_material` / `refer_group` / `refer_gc` for a "no task list" row); Failed ones are
+retried - fix the cause and run the same command.
 The old UiPath `progress` column is not read.
 
 **Re-using an Add row for Delete:** Add and Delete share `RESULT_ROUTING` / `RESULT_MM02`, so a

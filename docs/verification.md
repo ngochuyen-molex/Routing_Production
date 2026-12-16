@@ -351,7 +351,8 @@ one of the routing's operations, `Tool` and `Sorting/ Lubricant` (when filled) a
 |---|---|
 | exactly 1 | that routing; its group / group counter are written into the row |
 | 2 or more | `Skipped: 2 routings match (M0527609/13, M0527609/15), fill group / group counter` - never a guess (common for plating: no tool) |
-| none, only a deletion-flagged one | `Skipped: already inactive G/C` |
+| none, only a deletion-flagged one with status 1 | `Skipped: already inactive G/C` |
+| none, only a deletion-flagged one still status 4 | runs: the flag stays ticked (only ever ticked, never unticked), status set to 1 (2026-12-16) |
 | none | `Skipped: routing not found` |
 
 Check before a real run: `routing run FILE --dry-run` -> Plan sheet, column **Target routing**
