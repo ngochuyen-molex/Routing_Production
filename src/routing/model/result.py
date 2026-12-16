@@ -6,11 +6,12 @@ from routing.model.enums import Status
 @dataclass(frozen=True)
 class StepResult:
     status: Status
-    message: str = ""
+    message: str = ""           # short text for the RESULT_ cell
+    detail: str = ""            # full text for the Run log ('' = same as message)
 
     @classmethod
-    def done(cls, message=""):
-        return cls(Status.DONE, message)
+    def done(cls, message="", detail=""):
+        return cls(Status.DONE, message, detail)
 
     @classmethod
     def skipped(cls, message):
@@ -19,6 +20,10 @@ class StepResult:
     @classmethod
     def failed(cls, message):
         return cls(Status.FAILED, message)
+
+    def log_text(self):
+        """Text written to the Run log: the full detail when there is one."""
+        return self.detail or self.message
 
     def cell(self):
         """Text written to the step's result column (RESULT_ROUTING, ...), e.g. 'Done: M5013300/35'."""

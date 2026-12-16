@@ -80,7 +80,7 @@ class AllocateComponents(Step):
         sorting_op = routing.operation(OperationRole.SORTING) if routing and routing.operations else None
         op_0030 = sorting_op.work_center if sorting_op else row.request.params.sorting
 
-        parts, notes = [], []
+        parts, notes, boms = [], [], []
         for alt_bom in row.plan.component_alt_boms:
             note = ca02.open_routing(sap, row.key, size, ctx.plant)
             components.open_allocation(sap, alt_bom, len(ctx.alt_boms(material)))
@@ -98,4 +98,6 @@ class AllocateComponents(Step):
             ca02.save(sap, f"components {row.key} B{alt_bom}")     # also when nothing was assigned
             done = ", ".join(f"{op}: {n}" for op, n in assigned.items()) or "nothing unassigned"
             parts.append(f"B{alt_bom} {done}")
-        return StepResult.done("; ".join(parts) + (f" ({'; '.join(dict.fromkeys(notes))})" if notes else ""))
+            boms.append(f"B{alt_bom}")
+        detail = "; ".join(parts) + (f" ({'; '.join(dict.fromkeys(notes))})" if notes else "")
+        return StepResult.done(", ".join(boms), detail=detail)

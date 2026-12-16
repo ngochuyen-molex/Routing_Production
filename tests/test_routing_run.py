@@ -375,7 +375,8 @@ def test_inactivate_routing_opens_by_counter_and_sets_flag():
     step.plan(row, ctx)
     result = step.run(row, ctx)
 
-    assert result.status is Status.DONE and result.message.startswith("M0527609/13 inactive")
+    assert result.status is Status.DONE and result.detail.startswith("M0527609/13 inactive")
+    assert result.cell() == "Done: save not confirmed (status bar empty)"          # fake SAP shows no text
     assert ("vkey", 2, f"{list_table}/txt[1,1]") in fake.actions                 # double-click row of GrC 13
     assert fake.elements[el.HEADER_DELETION_FLAG].selected and fake.elements[el.HEADER_STATUS].text == "1"
     assert ("press", el.BTN_SAVE) in fake.actions
@@ -832,7 +833,8 @@ def test_bom_allocation_all_bom_two_passes_per_alt_bom(monkeypatch):
     assert [c[0] for c in calls] == [c[0] for c in per_bom] * 2
     assert [c[1] for c in calls if c[0] == "bom"] == [1, 3]
     assert ("assign", "0030", (0, 2)) in calls and ("assign", "0020", (1,)) in calls   # PIN kept (already 0020)
-    assert result.status is Status.DONE and result.message == "B1 0030: 2, 0020: 1; B3 0030: 2, 0020: 1"
+    assert result.status is Status.DONE and result.cell() == "Done: B1, B3"
+    assert result.log_text() == "B1 0030: 2, 0020: 1; B3 0030: 2, 0020: 1"     # detail for the Run log
 
     one = plan_steps({"Action": "Assign Components", "Dept": "MD", "Material": MAT, "Resource": "MN15-14",
                       "Tool": "L505276B", "Alt Bom": 3}, ctx)
@@ -1086,3 +1088,13 @@ def test_delete_version_deletes_exactly_the_routing_version():
     fake, sap, rows = _version_list_sap(versions, delete_focused=False)          # SAP deletes row 0
     with pytest.raises(SapError, match="removed 0001"):
         mm02.delete_version(sap, "0002", versions[1][1])
+
+
+def test_routing_result_is_just_done_when_sap_confirms_the_save():
+    from routing.steps.routing import routing_saved
+    saved = routing_saved("M0510926/11 inactive", "Routing was saved with group M0510926 and material 5051092689.")
+    assert saved.cell() == "Done"
+    assert saved.log_text() == ("M0510926/11 inactive. Routing was saved with group M0510926 "
+                                "and material 5051092689.")
+    assert routing_saved("M0510926/11 inactive", "No changes made").cell() == \
+        "Done: save not confirmed (No changes made)"

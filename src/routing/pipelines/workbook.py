@@ -130,7 +130,7 @@ class RequestWorkbook:
     def log(self, row, step_name, result):
         sheet = self.book[LOG_SHEET] if LOG_SHEET in self.book.sheetnames else self._new_log()
         sheet.append([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), row.request.excel_row,
-                      row.request.material, step_name, result.status.value, result.message])
+                      row.request.material, step_name, result.status.value, result.log_text()])
 
     def _new_log(self):
         sheet = self.book.create_sheet(LOG_SHEET)

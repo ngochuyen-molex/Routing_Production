@@ -99,7 +99,7 @@ class CreateProductionVersion(Step):
                 warnings.append(f"{version}: {warning}")
         message = mm02.close_and_save(sap, f"production versions of {row.request.material}")
         text = ", ".join(created) + (f". Check warning: {'; '.join(warnings)}" if warnings else "")
-        return StepResult.done(f"{text}. {message}".strip(". "))
+        return StepResult.done(text, detail=f"{text}. {message}".strip(". "))
 
 
 class DeleteProductionVersion(Step):
@@ -132,4 +132,5 @@ class DeleteProductionVersion(Step):
             mm02.close_and_save(sap, f"production versions of {row.request.material}")
             return StepResult.skipped("versions already gone in SAP")
         message = mm02.close_and_save(sap, f"production versions of {row.request.material}")
-        return StepResult.done(f"deleted {', '.join(deleted)}. {message}".strip(". "))
+        numbers = ", ".join(v.version for v in row.plan.existing_versions if v.describe() in deleted)
+        return StepResult.done(f"deleted {numbers}", detail=f"deleted {', '.join(deleted)}. {message}".strip(". "))

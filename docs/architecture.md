@@ -739,7 +739,7 @@ Written back:
 | `COPY_FROM_PLANNED` (information only) | planner; the user may fill `COPY_FROM_GROUP` / `COPY_FROM_GC` as an override (never written by the tool) |
 | `RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02` (`Done` / `Skipped: ...` / `Failed: ...`), `RESULT_INPUT` | each step, see 7.1 |
 | sheet **Plan** | planner, one row per request + its planned steps |
-| sheet **Run log** | runner, one row per step run: time, row, step, status, message |
+| sheet **Run log** | runner, one row per step run: time, row, step, status, message (the full text: SAP status bar, per-operation counts, notes) |
 
 ### 7.1 Progress and resume (replaces UiPath's `progress` column)
 
@@ -760,7 +760,12 @@ code: `pipelines/workbook.RESULT_COLUMNS`. Example after an Add row:
 
 | RESULT_ROUTING | RESULT_COMPALLOC | RESULT_MM02 |
 |---|---|---|
-| `Done: M0629201/11 copied from M0629201/10` | `Done: B1 0030: 2, 0020: 5` | `Done: 0004 (B1)` |
+| `Done` | `Done: B1` | `Done: 0004 (B1)` |
+
+The cells stay short (decided 2026-12-16): RESULT_ROUTING is just `Done` when the status bar
+contains "Routing was saved", else `Done: save not confirmed (<status bar>)`; RESULT_COMPALLOC lists
+the alt BOMs; RESULT_MM02 the versions (`Done: deleted 0004, 0005` on Delete), plus `Check warning`
+when SAP warned. Skips and failures keep their reason. The full text is in the Run log.
 
 | Status in a result column | Meaning | On a rerun |
 |---|---|---|

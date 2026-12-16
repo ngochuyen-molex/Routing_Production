@@ -175,7 +175,18 @@ class CreateRouting(Step):
         row.plan.target = Routing(row.key, text, CREATE_STATUS)
         text_done = (f"{row.key} copied from {source_text(source, request.material)}"
                      + (f" ({note})" if note else ""))
-        return StepResult.done(f"{text_done}. {message}" if message else text_done)
+        return routing_saved(text_done, message)
+
+
+SAVED_TEXT = "routing was saved"        # CA01 / CA02 status bar after a save, e.g. "Routing was saved with group ..."
+
+
+def routing_saved(text, status_bar):
+    """RESULT_ROUTING: just 'Done' when SAP confirms the save; the full text goes to the Run log."""
+    detail = f"{text}. {status_bar}" if status_bar else text
+    if SAVED_TEXT in status_bar.lower():
+        return StepResult.done(detail=detail)
+    return StepResult.done(f"save not confirmed ({status_bar or 'status bar empty'})", detail=detail)
 
 
 class InactivateRouting(Step):
@@ -201,8 +212,7 @@ class InactivateRouting(Step):
         ca02.open_header_details(sap)
         ca02.set_inactive(sap)
         message = ca02.save(sap, f"routing {key}")
-        return StepResult.done(f"{key} inactive" + (f" ({note})" if note else "")
-                               + (f". {message}" if message else ""))
+        return routing_saved(f"{key} inactive" + (f" ({note})" if note else ""), message)
 
 
 # ------------------------------------------------------------ change (change template)

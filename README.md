@@ -246,7 +246,7 @@ accepted), `Dept`, `Material`, `Resource`, `Tool`, `Capacity`, `Tool Cavity`, `E
 | Where | What |
 |---|---|
 | `RESULT_ROUTING` | CA01 create (Add) / CA02 deletion flag + status 1 (Delete) / CA02 new capacity (Change) |
-| `RESULT_COMPALLOC` | component allocation (CA02), e.g. `Done: B1 0030: 2, 0020: 1` |
+| `RESULT_COMPALLOC` | component allocation (CA02), e.g. `Done: B1, B3` (counts per operation in the Run log) |
 | `RESULT_MM02` | MM02 production versions created (Add) / deleted (Delete) |
 | `RESULT_INPUT` | row not valid (reason) |
 | `group`, `group counter` | routing key, filled when known |
