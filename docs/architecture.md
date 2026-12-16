@@ -91,11 +91,12 @@ Choices made while building:
 - **Copy source**: rules in `docs/verification.md` C (a source with the wrong sorting shape or
   whose whole operation overview is not the layout's template is never copied, docs/operation_layouts.md).
 - **Copy source override**: the planner writes its pick to `COPY_FROM_PLANNED` (information only).
-  To copy from another routing, type group / counter in `COPY_FROM_GROUP` / `COPY_FROM_GC`; only
-  the user fills these, so the planner's own pick never becomes a fixed override. An override must
-  still be a valid source (status 4, not flagged, not TRIAL), else the row is skipped.
-  Today the override is always a routing of the **same material**; copying from another material
-  is a logged future branch (section 9, "Copy from another material").
+  To copy from another routing, fill `refer_material` / `refer_group` / `refer_gc` (the older
+  `COPY_FROM_GROUP` / `COPY_FROM_GC` still work for the same material); only the user fills these,
+  so the planner's own pick never becomes a fixed override. An override must still be a valid
+  source (status 4, not flagged, not TRIAL, sorting shape, layout fit), else the row is skipped.
+  Since 2026-12-15 the source may be a routing of **another material** (section 9, "Copy from
+  another material"; columns in README "Request file").
 - **TRIAL** (decided 2026-11-17): a TRIAL / MDTRIAL routing is **never a copy source**
   (`Routing.can_be_copied`). Since 2026-11-18 a normal resource only matches normal routings and a
   trial resource only trial ones (`MaterialRoutings.matching`, `docs/verification.md` H.3).
@@ -124,7 +125,9 @@ that group + counter in the popup. Reasons:
 | nothing matches | clicks row -1, the run stops | row skipped / warned with a reason, other rows go on |
 | choice between several valid sources | always the first one | only sources that fit the layout; ranked: same resource, newest counter |
 
-What stays the same: always the same material, status 4, no TRIAL / MDTRIAL, YMHI when sorting.
+What stays the same: status 4, no TRIAL / MDTRIAL, YMHI when sorting. Normally the source is a
+routing of the same material; with `refer_material` it is another material's, chosen by the user
+and checked the same way (section 9).
 Risk: Snowflake is ~15 min behind SAP, so a routing changed in the last minutes can be chosen
 wrongly; CA01 fails safely in that case (source not in the popup -> step `Failed`, nothing saved).
 
@@ -193,6 +196,27 @@ For every row the tool **first plans, then acts**:
 2. **Act**: run the planned steps in SAP, write the result of each step to the row, and save the
    file after every row, so a crash or a rerun never repeats work that already succeeded.
 
+### Create (Add row), step by step (as built 2026-12-15)
+
+Planning (Snowflake only, `CreateRouting.plan`; the first matching line decides):
+
+| # | Check | Outcome |
+|---|---|---|
+| 1 | material status starts with E | whole row skipped (`material status E3 ...`) |
+| 2 | a routing of the material already matches Resource + Tool (+ sorting) | `routing already exists G/C` (or `inactive ..., untick the deletion flag`); components / pv go on with it |
+| 3 | the material has **no task list** and `refer_*` is blank | whole row skipped: `no task list - fill refer_material / refer_group / refer_gc` |
+| 4 | layout inputs (Tool, Tool Cavity, sorting capacity, name length) | skipped with the missing value |
+| 5 | copy source: `refer_group` / `refer_gc` given -> that routing; `refer_material` only -> best routing of that material; all blank -> best routing of the row's material | the source must be status 4, not flagged, trial rule, sorting shape, `check_layout_fit`; else skipped with the reason |
+| 6 | group of the new routing: same material -> the source's group; another material -> the row material's group (several -> skipped); no task list -> new group = Dept letter + first 7 characters | written to the plan (`target_group` / `new_group`), the new group also as a Plan warning |
+
+Then in SAP (`CreateRouting.run`, CA01): initial screen with the row's material + plant (+ the new
+group in `ctxt[5]` when there is no task list) -> Copy from -> "Entry Option: Group" (the target
+group, only when the material has task lists) -> "Select Object to be Copied" (the source material)
+-> copy list (source group + counter) -> BOM popup (the row's alt BOM) -> header (description,
+status 4; the new group / counter are read here) -> work centers, base quantities, details -> save.
+Afterwards `AllocateComponents` (CA02) and `CreateProductionVersion` (MM02) use the new group /
+counter. Field-by-field: section 9 "Copy from another material"; skip reasons: section 4.
+
 ## 2. How you run it
 
 ```powershell
@@ -246,7 +270,7 @@ Steps per phase and action (âœ“ = the step applies; conditions in brackets):
 
 | Phase | Create | Delete | Change capacity (later) | Change work center (later) |
 |---|---|---|---|---|
-| routing | `CreateRouting` (CA01, copy from same material) | `InactivateRouting` (deletion flag + status 1) | `ChangeCapacity` | `ChangeWorkCenter` |
+| routing | `CreateRouting` (CA01, copy from the same material, or `refer_material`) | `InactivateRouting` (deletion flag + status 1) | `ChangeCapacity` | `ChangeWorkCenter` |
 | components | `AllocateComponents` (only some rows, see 4.1) | - | - | - |
 | pv | `CreateProductionVersion` (for the alt BOM, skip if it exists) | `DeleteProductionVersion` | - | `RenameProductionVersion` |
 | opc | `AddTpm`, `AddWorkflow` | `DeleteTpm`, `InactivateWorkflow` | `UpdateTpmCycleTime` | - |
@@ -254,6 +278,20 @@ Steps per phase and action (âœ“ = the step applies; conditions in brackets):
 Order inside a run: **all deletes first, then creates** (a resource / tool swap often has both for
 one material). Inside a Delete row: the routing is inactivated first, then its production versions
 are deleted (phase order; section 0).
+
+**Whole-row skips** (decided while planning, Snowflake only; every step of the row is `Skipped` with
+the same reason and nothing is opened in SAP):
+
+| Case | Reason in the result cells | Code |
+|---|---|---|
+| material status starting with **E** (E1, E2, E3, ...) | `material status E3 (not active in this plant)` | `pipelines/run.skip_reason` |
+| Add, material has **no task list** and no `refer_*` | `no task list - fill refer_material / refer_group / refer_gc` | `steps/routing.NO_TASK_LIST`, later steps via `production_version.no_routing_reason` |
+
+Other skips stop only the routing step. The later steps then either work on the existing routing
+(`routing already exists G/C`, Add: components / pv use it) or skip because there is no routing:
+`routing inactive G/C, untick the deletion flag`, `missing Tool for layout MD`, a copy source that
+fails a check (`refer ... not found`, `... must be a routing with a YMHI sorting step`, `copy source
+... does not fit MD`), `<material> has routings in N groups ...` (another material's source, section 9).
 
 ### 4.1 Component allocation is not a fixed follow-up of the routing phase
 
@@ -728,7 +766,9 @@ run.add_argument("--sheet")
 Input columns (one sheet, one row per request): `Action`, `Dept`, `Material`, `Resource`, `Tool`,
 `Capacity`, `Tool Cavity`, `Efficiency`, `Utilization`, `Sorting/ Lubricant`,
 `Sorting/ Lubricant Capacity`, `Alt Bom`, optional `Assign Components` (blank = yes), optional
-`group` / `group counter` (override or for later phases).
+`group` / `group counter` (override or for later phases), optional `refer_material` /
+`refer_group` / `refer_gc` (copy source, section 9). Meaning, values and blank behaviour of every
+column, and the typical workflow: README "Request file: columns and how to fill them".
 
 Written back:
 
@@ -736,7 +776,7 @@ Written back:
 |---|---|
 | `group`, `group counter` | routing phase (from the SAP screen) or the planner (Snowflake) |
 | `ACTIVE_ALT_BOMS` (information only) | planner, every row (also `--dry-run`): active alt BOM numbers of the material, e.g. `1, 3`, or `none` |
-| `COPY_FROM_PLANNED` (information only) | planner; the user may fill `COPY_FROM_GROUP` / `COPY_FROM_GC` as an override (never written by the tool) |
+| `COPY_FROM_PLANNED` (information only) | planner: the routing chosen to copy, `<material> G/C description` when it is another material's; the user overrides with `refer_material` / `refer_group` / `refer_gc` (or the older `COPY_FROM_GROUP` / `COPY_FROM_GC`), never written by the tool |
 | `RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02` (`Done` / `Skipped: ...` / `Failed: ...`), `RESULT_INPUT` | each step, see 7.1 |
 | sheet **Plan** | planner, one row per request + its planned steps |
 | sheet **Run log** | runner, one row per step run: time, row, step, status, message (the full text: SAP status bar, per-operation counts, notes) |

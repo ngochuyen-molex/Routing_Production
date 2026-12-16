@@ -234,11 +234,81 @@ Plan sheet lists these rows; fill the columns and run again. Details:
 
 If FILE is left out you are asked for it (drag & drop works).
 
-### Input
+### Request file: columns and how to fill them
 
-One sheet, one row per request: `Action` (Add / Delete / Assign Components; `Create` is also
-accepted), `Dept`, `Material`, `Resource`, `Tool`, `Capacity`, `Tool Cavity`, `Efficiency`,
-`Utilization`, `Sorting/ Lubricant`, ..., `Alt Bom` (number, `B2`, `ALL BOM`; blank = 1).
+One sheet (the first, or `--sheet NAME`), **one row per request**, column names in row 1 exactly as
+below (case and spaces matter). Extra columns are ignored. A row that cannot be read gets
+`RESULT_INPUT = Failed: <reason>` and nothing runs for it; the other rows go on.
+
+**Always needed**
+
+| Column | Meaning | Values |
+|---|---|---|
+| `Action` | what to do | `Add` (also `Create`), `Delete`, `Assign Components`, `Change` (change template, see below) |
+| `Dept` | department: decides the operation layout, the routing name and the production version text | `MD` (molding), `STP` (stamping), `AS` (assembly), `PLT` (plating) |
+| `Material` | the material the request is for (the routing is created / deleted for it) | material number, e.g. `5051096089` |
+| `Resource` | machine / work center at operation 0020 | e.g. `MN15-09`, `PM2-A`; `MDTRIAL` etc. = trial routing |
+
+**Add rows**
+
+| Column | Meaning | Blank |
+|---|---|---|
+| `Tool` | mold / die, part of the routing name | needed for MD and STP (else `Skipped: missing Tool for layout MD`); AS / PLT usually blank |
+| `Capacity` | base quantity at 0020, **Shot/H** | row invalid: `Capacity missing` |
+| `Tool Cavity` | cavities: final step = Capacity x Tool Cavity | needed for MD and STP |
+| `Efficiency` | ME at 0020, e.g. `0.97` | not typed: the value copied from the source routing stays |
+| `Utilization` | MU at 0020, e.g. `0.88` | same as Efficiency |
+| `Sorting/ Lubricant` | YMHI work center after 0020 (molding with sorting / lubricant) | no sorting step (layout `MD`); filled = layout `MD_SORTING` |
+| `Sorting/ Lubricant Capacity` | base quantity of that step | needed when `Sorting/ Lubricant` is filled (else row invalid) |
+| `Alt Bom` | alternative BOM for components and production version: a number, `B2`, or `ALL BOM` (every active one) | `1` |
+| `Assign Components` | allocate the BOM components after creating (CA02) | yes; `No` = skip (PLT never allocates) |
+
+**Point at a routing (optional)**
+
+| Column | Meaning |
+|---|---|
+| `group`, `group counter` | the exact routing (e.g. `M0510960` / `12`). For Delete / Assign Components when several routings match the Resource + Tool. The tool also writes them after creating a routing, so later phases find it |
+
+**Copy source for Add (optional, filled by hand)**
+
+| Column | Meaning |
+|---|---|
+| `refer_material` | material whose routing CA01 copies (another material, or the row's own) |
+| `refer_group`, `refer_gc` | the exact routing of `refer_material` to copy; fill both or neither |
+
+Blank = the tool picks a routing of the row's own material. A material **without a task list** needs
+them, else the whole row is skipped. Rules: [Copy from another material](#copy-from-another-material-refer_material-refer_group-refer_gc).
+
+**Change rows** (change template): `Unit`, `Before ...` / `After ...` values, `After Resource`,
+`After Tool` - see [Change requests](#change-requests-new-capacity--cavity--me--mu).
+
+**Only for the OpCenter commands:** `Priority` (read by `routing opc add-tpm`, not by `routing run`).
+
+**Written by the tool - do not type here**
+
+| Column / sheet | What it shows |
+|---|---|
+| `RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02` | result per step: `Done: ...`, `Skipped: <reason>`, `Failed: <reason>` (see Output) |
+| `RESULT_INPUT` | the row could not be read, and why |
+| `COPY_FROM_PLANNED` | the routing the planner chose to copy (information) |
+| `ACTIVE_ALT_BOMS` | active alt BOM numbers of the material, e.g. `1, 3` or `none` (information) |
+| `IdealCycleTime` | mlxIdealCycleTime for OpCenter, Add rows (information) |
+| sheets **Plan**, **Run log** | the plan of the last run; one line per step run |
+
+**Not used by `routing run`:** `SPM`, `MM Ratio`, and the columns of the removed checks `SKIP`,
+`SKIP_REASON`, `ALT_BOM_COUNT` (can be removed from the template). Note: a second column with the same
+name (e.g. two `Priority` columns) is ignored - only the first one is read.
+
+**Typical workflow**
+1. Fill one row per request (always-needed columns + the ones for the Action).
+2. `routing run FILE --dry-run`: check the **Plan** sheet and the `Skipped` / `RESULT_INPUT` cells -
+   e.g. `no task list - fill refer_material / refer_group / refer_gc`, `routing already exists ...`,
+   `material status E3 ...`, `missing Tool ...`.
+3. Fix those rows (fill `refer_*`, correct a value, or leave the skip if it is right).
+4. First time: one row with `--rows N --slow`, watching SAP. Then all rows.
+5. A `Failed` step: fix the cause and run the same command again; `Done` / `Skipped` steps are not
+   repeated.
+
 `Same Info` and Change Resource are backlog (docs/architecture.md section 9).
 
 ### Output (written into the same file)
