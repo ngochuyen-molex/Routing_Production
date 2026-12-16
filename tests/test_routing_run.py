@@ -1140,3 +1140,17 @@ def test_rerun_plans_skipped_steps_again(tmp_path):
     runner.run(path, ctx=FakeContext({}), recipes={Action.CREATE: [step]})
     assert step.calls == 1
     assert load_workbook(path).active.cell(2, sheet_col()).value == "Done: created"
+
+
+def test_second_identical_add_row_is_skipped_whole():
+    ctx = FakeContext({MAT: [routing("15", "5052760989 - MF15-17 - L505276A", MOLD)]})
+    rows = [runner.RowState(request=request_from_row(n, values)) for n, values in (
+        (2, create_row(Resource="MN15-30")),
+        (3, create_row(Resource="MN15-30")),                 # same request as row 2
+        (4, create_row(Resource="mn15-30")),                 # case does not make it different
+        (5, create_row(Resource="MN15-31")))]                # other machine: its own routing
+    runner.plan_rows(rows, ctx)
+    assert all(rows[1].plan.skip[s] == "same request as row 2" for s in rows[1].plan.steps)
+    assert all(rows[2].plan.skip[s] == "same request as row 2" for s in rows[2].plan.steps)
+    assert "same request" not in " ".join(rows[0].plan.skip.values())
+    assert "same request" not in " ".join(rows[3].plan.skip.values())

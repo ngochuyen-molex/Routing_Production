@@ -823,6 +823,11 @@ refer_gc` -> open the file, fill the refer columns, run the same command. A skip
 (`versions already gone in SAP`, material refused by SAP) has no planning reason, so that step opens
 SAP again on the rerun and normally skips again.
 
+Two identical Add rows in one file (same material, Resource, Tool, Sorting/ Lubricant; case
+ignored): only the first is planned, every later one skips all its steps with `same request as row N`
+(`pipelines/run.duplicate_reasons`, 2026-12-16). Without it both would be planned before either is
+created, and on a rerun Snowflake may not show the first new routing yet.
+
 #### What a Failed step looks like
 
 A step is `Failed` when something goes wrong while SAP is driven. The runner logs the SAP screen and

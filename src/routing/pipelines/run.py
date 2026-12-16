@@ -63,6 +63,28 @@ def parse_rows(rows, only=None, row_numbers=None):
     return states, invalid
 
 
+def create_key(request):
+    """What makes two Add rows ask for the same new routing."""
+    sorting = getattr(request.params, "sorting", "") or ""
+    return (request.material, request.resource.upper(), (request.tool or "").upper(), sorting.upper())
+
+
+def duplicate_reasons(states):
+    """{excel row: reason} for Add rows that repeat an earlier Add row of the file. Both would be
+    planned before either is created (and Snowflake may not show the first one yet on a rerun), so
+    only the first is planned; the later ones skip every step."""
+    first, reasons = {}, {}
+    for row in sorted(states, key=lambda s: s.request.excel_row):
+        if row.request.action is not Action.CREATE:
+            continue
+        key = create_key(row.request)
+        if key in first:
+            reasons[row.request.excel_row] = f"same request as row {first[key]}"
+        else:
+            first[key] = row.request.excel_row
+    return reasons
+
+
 def plan_rows(states, ctx, phases=PHASES, recipes=recipe_book.RECIPES):
     materials = [s.request.material for s in states]
     # + the refer_material of Create rows (copy source of another material), one query for all
@@ -72,10 +94,12 @@ def plan_rows(states, ctx, phases=PHASES, recipes=recipe_book.RECIPES):
     changes = [s.request.material for s in states if s.request.action is Action.CHANGE]
     if changes:
         ctx.load_routing_values(changes)
+    duplicates = duplicate_reasons(states)
     for row in states:
         steps = recipe_book.steps_for(row, phases, recipes)
         row.plan.steps = [s.name for s in steps]
-        reason = skip_reason(ctx.material_status(row.request.material))
+        reason = (skip_reason(ctx.material_status(row.request.material))
+                  or duplicates.get(row.request.excel_row, ""))
         for step in steps:
             if row.done(step.name):
                 continue

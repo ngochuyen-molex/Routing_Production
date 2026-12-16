@@ -65,6 +65,12 @@ Nothing has been run against real SAP yet.
       `1`, unit = `H`, only where blank, every operation SAP stops on; see I.4 (user rule, 2026-11-18)
 - [x] Operation layout per department (rows, work centers, base qty, Operation Details incl. setup
       for MD) written down in one place; see I.2 / I.3 (2026-11-18)
+- [x] Delete of a routing already flagged but still status 4: the run sets status 1 and leaves the
+      deletion flag ticked (never unticks it); only flagged + status 1 is skipped as `already inactive`
+      (checked on a real SAP screen by the user 2026-12-16)
+- [x] Two identical Add rows in one file (same material, Resource, Tool, Sorting/ Lubricant): only
+      the first is planned, the later ones skip every step with `same request as row N` - no duplicate
+      routing while Snowflake has not caught up (built 2026-12-16, tested with a fake context)
 - [ ] Delete order inside a row (routing inactivated first, then versions deleted) - confirm on SAP
 - [ ] **Change: resource / tool change (Before != After Resource or Tool)** (deferred 2026-12-02).
       `ChangeRouting` skips these rows ("resource / tool change not supported yet"): the operation
@@ -108,8 +114,8 @@ Nothing has been run against real SAP yet.
 - [ ] Production version planned for an **inactive alt BOM** (`Alt Bom` = 1 when only 2 is active):
       component allocation is skipped, the pv step only warns. Proposal: skip it the same way
       (`alt BOM 1 not active (active: 2)`).
-- [ ] **Material with no task list yet / copy from another material** (built 2026-12-15, planner +
-      fake SAP tested, dry run on Snowflake done; **not run on a real SAP screen**). Plant 1901: 94
+- [x] **Material with no task list yet / copy from another material** (built 2026-12-15, planner +
+      fake SAP tested, dry run on Snowflake done; **checked on a real SAP screen by the user 2026-12-16**). Plant 1901: 94
       materials with only a stale `MAPL` link + 21,679 with no link, 357 of them with an active BOM.
       Copy source keyed in by hand: `refer_material` / `refer_group` / `refer_gc` (no automatic pick;
       rejected design in `docs/archive.md`). No task list and no `refer_*`: whole row skipped with
