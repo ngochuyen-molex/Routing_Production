@@ -25,7 +25,7 @@ def source_text(key, row_material):
 
 def matching_routings(row, routings):
     """Routings the row means: the given group / counter, else the shared rule of
-    checks/routing_condition (Routing.matches: resource = work center, tool / sorting in the text)."""
+    Routing.matches (resource = work center, tool / sorting in the text)."""
     request = row.request
     if request.key:
         found = routings.get(request.key)

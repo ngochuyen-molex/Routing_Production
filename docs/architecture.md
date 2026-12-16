@@ -97,8 +97,8 @@ Choices made while building:
   Today the override is always a routing of the **same material**; copying from another material
   is a logged future branch (section 9, "Copy from another material").
 - **TRIAL** (decided 2026-11-17): a TRIAL / MDTRIAL routing is **never a copy source**
-  (`Routing.can_be_copied`), but it **does count** when checking whether a routing exists or which
-  routing a Delete row means - same as `checks/routing_condition`.
+  (`Routing.can_be_copied`). Since 2026-11-18 a normal resource only matches normal routings and a
+  trial resource only trial ones (`MaterialRoutings.matching`, `docs/verification.md` H.3).
 - **Request params** (renamed from "spec" 2026-11-17, to avoid confusion with the OpCenter / TPM
   `Spec` column): `Request` = common columns, `request.params` = what one action needs
   (`CreateParams`: capacity, cavity, eff, util, sorting, alt BOM; `DeleteParams`: nothing yet).
@@ -130,11 +130,12 @@ wrongly; CA01 fails safely in that case (source not in the popup -> step `Failed
 
 ### 0.2 Overlap with existing checks (review 2026-11-17)
 
-"Which routing does this Excel row mean?" is implemented six times, with different rules:
+"Which routing does this Excel row mean?" was implemented six times, with different rules
+(`checks/routing_condition.py` removed 2026-12-15, the run does this check while planning):
 
 | Where | Resource matched on | Tool / sorting | TRIAL excluded | Deletion flag |
 |---|---|---|---|---|
-| `checks/routing_condition.py` | **work center of an operation** (`CRHD.ARBPL`), exact | description contains Tool, WorkCenter, Sorting | no | active wins (SKIP 3) |
+| `checks/routing_condition.py` (removed) | **work center of an operation** (`CRHD.ARBPL`), exact | description contains Tool, WorkCenter, Sorting | no | active wins (SKIP 3) |
 | `checks/operation_values.py` | work center, exact | description contains Tool | no | not read |
 | `checks/delete_status.py` | work center at 0020, exact | - | no | reported |
 | `checks/routings_by_tool.py` | - | description contains Tool | no | - |
@@ -148,7 +149,7 @@ The first version of the resolver was a seventh variant; it now uses the routing
 - the rule now lives once on the entities: `Routing.matches` (= the routing condition rule),
   `Routing.operation(role)`, `Routing.can_be_copied`, `MaterialRoutings.matching / copy_source /
   group_size`, `MaterialVersions.on / has / missing / next_number`, `ProductionVersion.text_for`;
-- switched to it: `checks/routing_condition.py`, `checks/pv_exist.py` (also uses `AltBomChoice`),
+- switched to it: `checks/routing_condition.py` (removed 2026-12-15), `checks/pv_exist.py` (also uses `AltBomChoice`),
   the planner (`steps/routing.py`), `layouts/select.check_layout_fit`;
 - **before / after on real data**: both checks gave identical output for the same input
   (8 routing condition rows incl. inactive / not at plant, 4 pv rows incl. ALL BOM / blank group);
@@ -157,8 +158,8 @@ The first version of the resolver was a seventh variant; it now uses the routing
   `checks/routings_by_tool.py`, `checks/production_version.py` lookups.
 
 Other overlaps:
-- `data/routing.routing_operations` (new) returns a superset of `routings_with_resource` and
-  `deleted_status_0020`; the old ones can be derived from it once the checks share the matcher.
+- `data/routing.routing_operations` (new) returns a superset of `deleted_status_0020`
+  (`routings_with_resource` is kept as reference only since `checks/routing_condition` was removed, 2026-12-15).
 - `checks/pv_exist` Alt Bom parsing: **done**, uses `AltBomChoice.parse`.
 - Operation roles: `checks/operation_values.pick_operations` (0020 / YMHI / PP94) and
   `layouts/select.check_layout_fit` (YMHI / PP94) define the same roles in two places (same rules now).
@@ -233,7 +234,7 @@ Where a phase gets the routing key:
 |---|---|
 | `routing` phase creates the routing in this run | the SAP screen (CA01 shows the new group / counter), written to `group`, `group counter` |
 | a later phase runs in the same run | the row (just written by the routing phase) |
-| a later phase runs on its own, another day | the `group` / `group counter` columns in the file; if blank, looked up in Snowflake (like `check routing-condition`) |
+| a later phase runs on its own, another day | the `group` / `group counter` columns in the file; if blank, looked up in Snowflake by the planner |
 | Delete rows | looked up in Snowflake before SAP is touched (the routing has existed long enough) |
 
 So phases never talk to each other directly. They share **one row object**, and the row is saved
@@ -483,7 +484,7 @@ class Routing:
     def is_production(self) -> bool: ...       # status 4, not deleted, not trial -> may be copied
 
     def matches(self, resource, tool="", sorting="") -> bool:
-        """THE rule (from checks/routing_condition): resource = work center of an operation,
+        """THE rule: resource = work center of an operation,
         tool / sorting / extra work center text in the description."""
 
     def operation(self, role: OperationRole) -> Operation | None:
@@ -532,7 +533,7 @@ Who uses what afterwards:
 
 | Rule | Method | Used by |
 |---|---|---|
-| which routing a row means | `MaterialRoutings.matching` / `Routing.matches` | routing_condition, operation_values, delete_status, planner (create / delete) |
+| which routing a row means | `MaterialRoutings.matching` / `Routing.matches` | operation_values, delete_status, planner (create / delete) |
 | operation roles | `Routing.operation(role)` | operation_values, `Routing.fits`, later change capacity |
 | copy source | `MaterialRoutings.copy_source` | CreateRouting |
 | version exists / missing | `MaterialVersions.has` / `missing` | pv_exist, CreateProductionVersion |
@@ -734,6 +735,7 @@ Written back:
 | Columns | Written by |
 |---|---|
 | `group`, `group counter` | routing phase (from the SAP screen) or the planner (Snowflake) |
+| `ACTIVE_ALT_BOMS` (information only) | planner, every row (also `--dry-run`): active alt BOM numbers of the material, e.g. `1, 3`, or `none` |
 | `COPY_FROM_PLANNED` (information only) | planner; the user may fill `COPY_FROM_GROUP` / `COPY_FROM_GC` as an override (never written by the tool) |
 | `RESULT_ROUTING`, `RESULT_COMPALLOC`, `RESULT_MM02` (`Done` / `Skipped: ...` / `Failed: ...`), `RESULT_INPUT` | each step, see 7.1 |
 | sheet **Plan** | planner, one row per request + its planned steps |
@@ -763,7 +765,7 @@ code: `pipelines/workbook.RESULT_COLUMNS`. Example after an Add row:
 | Status in a result column | Meaning | On a rerun |
 |---|---|---|
 | `Done` (+ detail, e.g. `Done: 0006 (B2)`) | step finished in SAP / file | skipped |
-| `Skipped: <reason>` (e.g. `Skipped: routing not found`, `Skipped: material status E3`) | nothing to do, final | skipped |
+| `Skipped: <reason>` (e.g. `Skipped: routing not found`, `Skipped: material status E3 (not active in this plant)`) | nothing to do, final | skipped |
 | `Failed: <message>` | error, SAP status bar text included | **run again** |
 | blank | not run yet | run |
 
@@ -812,8 +814,8 @@ deletion flag" instead of creating a second one.
 
 | Query | Used by | "No task list" means |
 |---|---|---|
-| `SQL_MATERIALS_AT_PLANT` | `checks/routing_condition` | no `MAPL` row (`LOEKZ = ' '`); **no `PLKO` join**, so a link whose header is gone still counts as "at plant" |
-| `SQL_ROUTINGS_WITH_RESOURCE` | `checks/routing_condition` | no row with a live header **and** operations (inner joins) |
+| `SQL_MATERIALS_AT_PLANT` | reference only (`checks/routing_condition` removed 2026-12-15) | no `MAPL` row (`LOEKZ = ' '`); **no `PLKO` join**, so a link whose header is gone still counts as "at plant" |
+| `SQL_ROUTINGS_WITH_RESOURCE` | reference only (`checks/routing_condition` removed 2026-12-15) | no row with a live header **and** operations (inner joins) |
 | `SQL_ROUTING_OPERATIONS` | planner (`ctx.routings`) | no live header (left joins: a header without operations still counts) |
 | `SQL_WORK_CENTERS_0020`, `SQL_DELETED_STATUS_0020`, `SQL_GROUP_COUNTERS` | checks, opc | not for this decision (they need operation 0020, a material status or a group counter) |
 
@@ -885,8 +887,7 @@ LEFT JOIN bom bm ON bm.MATNR = b.MATNR
 GROUP BY 1 ORDER BY 1
 ```
 
-The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_ROUTING_OPERATIONS`,
-`SQL_MATERIALS_AT_PLANT`, `SQL_ROUTINGS_WITH_RESOURCE`); the one above is for analysis only.
+The queries the planner itself uses are in `src/routing/data/routing.py` (`SQL_ROUTING_OPERATIONS`); the one above is for analysis only.
 
 #### Decision: the copy source from another material is always keyed in by hand (2026-12-15, built)
 
@@ -992,62 +993,6 @@ target group = the row material's own, the copied routing gets the same structur
 
 Not frequent; developed later, only if needed, on top of the backbone (Create / Delete / Assign
 Components + pv + opc). Nothing in the backbone has to change for them.
-
-#### Create routing "same info" (UiPath `add_routing/create_routing_sameinfo`)
-
-Status: **backlog, not in the code** (a first draft was removed again on 2026-11-18 to keep the
-backbone clean).
-
-What UiPath does: another routing like the one the resource already has, **keeping its tool**.
-Excel: Material, Resource, Capacity (no Tool). CA01 copy (same helpers as Create), alt BOM row 0,
-header: read group / counter, status 4; operation overview: work center row 2 = Resource, **read the
-tool from row 3**, Header (F5) -> description `Resource - Material - <tool>`, Operations; base quantity
-= Capacity on rows 1 and 2; CompAlloc: first component -> 0020; save.
-
-Design when it is picked up (reuses the backbone, no new SAP screens):
-
-| Part | How |
-|---|---|
-| Input | Create row + opt-in column `Same Info` = Yes (not automatic on a blank Tool: a forgotten Tool would silently copy another routing's tool) |
-| Layout | new `LAYOUTS["SAMEINFO"]`: production row 2 = Resource + Capacity, tool row 3 kept, row 1 Capacity; flag "tool from copy" |
-| Plan | skip the "routing already exists" check (a routing with the resource always exists); copy source = newest status-4 routing with the Resource as work center, or COPY_FROM_GROUP / _GC; warn when several qualify; skip when none |
-| Run | `fill_header` without description -> set work centers -> read tool at row 3 -> Header (F5), type description, Operations -> base quantities -> save |
-| Components / pv / opc | normal `AllocateComponents` rule (not UiPath's "first component to 0020"), versions from the new description |
-| Verify | layout rows (rows 1 / 2 come from the XAML only), description length (only known after the tool is read), pv rerun within the ~15 min Snowflake lag cannot rebuild the description |
-
-#### Change resource (UiPath `production_version/change_resource`)
-
-A resource change is not one edit. It touches four places:
-
-| Where | What changes | Today in UiPath |
-|---|---|---|
-| CA02 operation overview | work center of the production operation (old resource -> new) | not done (`change_wc_sap` is separate, not run) |
-| CA02 header | routing description `<old resource> - ...` -> `<new resource> - ...` | not done |
-| MM02 production versions | version text `<old resource> - <tool> B<n>` -> new resource | `change_resource`: overwrites the text, drops ` B<n>`, no not-found check |
-| OpCenter | TPM / workflow names with the old resource: delete old, add new | not done |
-
-Editing all four in place means a new CA02 change flow, a MM02 text edit, and keeping routing,
-versions and OpCenter names in step - complex, with many half-done states to resume from.
-
-**Preferred approach: delete old + create new** with the steps that already exist:
-
-| Excel row | Action | Steps it runs |
-|---|---|---|
-| 1 | `Delete`, old Resource (+ Tool, or group / group counter) | `InactivateRouting` (deletion flag + status 1), `DeleteProductionVersion`, opc: delete old TPM / workflow |
-| 2 | `Create`, new Resource, same Tool, capacity etc. | `CreateRouting` (copy, status 4), `AllocateComponents`, `CreateProductionVersion`, opc: add new TPM / workflow |
-
-Why: no new SAP screens or edit logic; names in routing, versions and OpCenter are consistent by
-construction (all built from the new resource); resume / logging work as for any Create and Delete;
-the old routing stays in SAP as inactive (deletion flag, reactivatable) for history.
-
-To decide when it is picked up:
-- a convenience action `Change Resource` (columns `Resource before` / `Resource after`) that the
-  planner expands into the Delete + Create pair, or just two rows written by the user;
-- order: deletes run first today (`parse_rows`), so the old routing is inactive before the new one
-  is copied - the copy source must then be another active routing (planner picks it, or
-  `COPY_FROM_GROUP` / `_GC`), or the order must be Create first, Delete second for this pair;
-- the new production version numbers differ from the old ones (new versions, not renamed) -
-  check that nothing downstream depends on the old version numbers.
 
 ### Other open points
 

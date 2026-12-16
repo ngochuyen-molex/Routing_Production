@@ -87,16 +87,15 @@ def test_copy_source_check_and_ranking():
     assert alone.copy_source(fits=lambda r: not layouts.check_layout_fit(md, r)) is None
 
 
-def test_matching_uses_routing_condition_rule():
+def test_matching_rule():
     # resource = work center of an operation, tool in the description; a trial routing only counts
-    # for a trial resource (routing automation); routing_condition (trial_rule=False) still counts it
+    # for a trial resource
     flagged = routing("14", "MN15-14 - L505276B", MOLD_LUBE, deleted=True)
     active = routing("13", "MN15-14-5052760989-L505276B-YMHI-1", MOLD_LUBE)
     trial = routing("12", "MN15-14 L505276B TRIAL", MOLD_LUBE)
     only_text = routing("18", "MN15-14 - L505276B", MOLD)            # MN15-14 only in the text, not a work center
     routings = MaterialRoutings(MAT, (flagged, trial, active, only_text))
     assert [r.key.counter for r in routings.matching("MN15-14", "L505276B")] == ["13", "14"]
-    assert [r.key.counter for r in routings.matching("MN15-14", "L505276B", trial_rule=False)] == ["13", "12", "14"]
     assert routings.matching("MN15-14", "L505276X") == []
 
 
@@ -185,6 +184,9 @@ class FakeContext(Context):
     def versions(self, material):
         return MaterialVersions(material, tuple(self._fake_versions.get(material, ())))
 
+    def load_alt_boms(self, materials):
+        pass
+
     def alt_boms(self, material):
         return self._fake_alt_boms.get(material, [1])
 
@@ -223,6 +225,23 @@ def test_dry_run_writes_plan_and_copy_source(tmp_path):
     header = [c.value for c in sheet[1]]
     assert sheet.cell(2, header.index("COPY_FROM_PLANNED") + 1).value.startswith("M0527609/15")
     assert "COPY_FROM_GC" not in header                                    # only the user fills the override
+
+
+def test_dry_run_writes_active_alt_bom_numbers_on_every_row(tmp_path):
+    other = "5051096089"
+    path = tmp_path / "requests.xlsx"
+    write_book(path, [
+        create_row(),
+        {"Action": "Delete", "Dept": "MD", "Material": MAT, "Resource": "MF15-17", "Tool": "L505276A"},
+        create_row(Material=other),
+    ])
+    ctx = FakeContext({MAT: [routing("15", "5052760989 - MF15-17 - L505276A", MOLD)]}, dry_run=True,
+                      alt_boms={MAT: [1, 3], other: []})
+    runner.run(path, dry_run=True, ctx=ctx)
+
+    sheet = load_workbook(path).active
+    col = [c.value for c in sheet[1]].index("ACTIVE_ALT_BOMS") + 1
+    assert [sheet.cell(r, col).value for r in range(2, 5)] == ["1, 3", "1, 3", "none"]
 
 
 def test_run_writes_ideal_cycle_time_on_create_rows(tmp_path, monkeypatch):
@@ -395,6 +414,16 @@ def test_e3_material_is_skipped_while_planning_for_every_action():
     ok = runner.RowState(request=request_from_row(2, create_row()))
     runner.plan_rows([ok], FakeContext({MAT: [routing("15", "MF15-17 - L505276A", MOLD)]}, statuses={MAT: "S1"}))
     assert "CreateRouting" not in ok.plan.skip                     # S1 / S2 are planned normally
+
+
+def test_every_e_status_skips_the_whole_row():
+    for status, reason in (("E1", "material status E1 (obsolete with replacement)"),
+                           ("E2", "material status E2 (obsolete without replacement)"),
+                           ("E9", "material status E9")):
+        row = runner.RowState(request=request_from_row(2, create_row()))
+        runner.plan_rows([row], FakeContext({MAT: [routing("15", "MF15-17 - L505276A", MOLD)]},
+                                            statuses={MAT: status}))
+        assert row.plan.steps and all(row.plan.skip[s] == reason for s in row.plan.steps)
 
 
 def test_initial_screen_warning_gets_extra_enter():

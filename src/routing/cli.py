@@ -4,7 +4,7 @@
     routing import-change FORM [--sheet 20261126] [--dept MD] [-o OUT]
     routing run-change FILE [--dry-run] [--rows 5-12] [--slow]
     routing change-template OUT
-    routing check routing-condition FILE [-o OUT]
+    routing check delete-status FILE [-o OUT]
     routing opc add-tpm [-i FILE] [-o OUT]
     routing list
 
@@ -21,8 +21,6 @@ from routing.model.enums import PHASES, Action
 
 # command -> (module, function, accepts sheet_name)
 CHECKS = {
-    "routing-condition": ("routing.checks.routing_condition", "run", False),
-    "alt-bom": ("routing.checks.alt_bom", "run", False),
     "delete-status": ("routing.checks.delete_status", "run", False),
     "operation-values": ("routing.checks.operation_values", "run", True),
     # old command names, kept so existing scripts / UiPath calls keep working

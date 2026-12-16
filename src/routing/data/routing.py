@@ -232,7 +232,7 @@ def _matnrs(materials):
 
 def materials_at_plant(conn, materials, plant=PLANT):
     """Materials with a standard routing at the plant. Columns: MATNR (18 chars).
-    Used by: checks/routing_condition.py"""
+    Used by: nothing - kept as reference (checks/routing_condition.py removed 2026-12-15)"""
     return query_in_batches(conn, SQL_MATERIALS_AT_PLANT, _matnrs(materials),
                             params_before=[plant], columns=["MATNR"])
 
@@ -240,7 +240,7 @@ def materials_at_plant(conn, materials, plant=PLANT):
 def routings_with_resource(conn, materials, plant=PLANT):
     """Routings still in SAP (active or deletion-flagged) + their work centers.
     Columns: MATNR, RESOURCE, ROUTING_DESCRIPTION, ROUTING_GROUP, GROUP_COUNTER, DELETION_FLAG.
-    Used by: checks/routing_condition.py"""
+    Used by: nothing - kept as reference (checks/routing_condition.py removed 2026-12-15)"""
     return query_in_batches(
         conn, SQL_ROUTINGS_WITH_RESOURCE, _matnrs(materials), params_before=[plant],
         columns=["MATNR", "RESOURCE", "ROUTING_DESCRIPTION", "ROUTING_GROUP", "GROUP_COUNTER",

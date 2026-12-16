@@ -44,8 +44,7 @@ cd C:\Users\%USERNAME%\Downloads\ROUTING
 py -m pip install -e ".[sap,dev]"
 ```
 
-Nothing to activate, ever. The `routing` command lands in Python's `Scripts` folder, which is on
-PATH, so it works in every **new** terminal, from any folder.
+Global range-> works in every **new** terminal, from any folder.
 
 What the install line means:
 - `-e` (editable): Python uses the code in this folder directly, so code changes (`git pull`) work
@@ -200,6 +199,7 @@ routing run "C:\path\requests.xlsx" --dry-run          # 1. plan only, SAP untou
 routing run "C:\path\requests.xlsx" --rows 2 --slow    # 2. one row, slow, while watching SAP
 routing run "C:\path\requests.xlsx"                    # 3. all rows
 ```
+
 ### Copy from another material (`refer_material`, `refer_group`, `refer_gc`)
 
 Optional columns on an Add row, filled **by hand** from the reference list in the template:
@@ -222,7 +222,6 @@ refer_group / refer_gc`. With them, CA01 types a **new group** on the initial sc
 5052200400; it is shown on the Plan sheet (Warnings) before the run. Run `--dry-run` first: the
 Plan sheet lists these rows; fill the columns and run again. Details:
 `docs/architecture.md` section 9 "Copy from another material".
-
 
 | Option | Meaning |
 |---|---|
@@ -308,8 +307,6 @@ routing run FILE [--dry-run] [--phase routing] [--only add] [--rows 5-12] [--slo
 routing import-change FORM [--sheet 20261126] [--dept MD] [-o OUT]
 routing run-change FILE [--dry-run] [--rows 5-12] [--slow] [--sheet S]
 routing change-template OUT
-routing check routing-condition FILE [-o OUT]
-routing check alt-bom FILE
 routing check delete-status FILE
 routing check operation-values FILE [--sheet Sheet1]
 routing check routings-by-tool FILE
@@ -323,7 +320,7 @@ routing opc add-tpm | add-workflow | compare-workflow | delete-tpm |
 If FILE is left out you are asked for it (drag & drop works).
 
 `pv-exist` checks whether the production version for each row's routing (`group` + `group counter`,
-filled by `routing-condition`) and `Alt Bom` already exists. It adds `PV_FOUND` and
+filled by `routing run`) and `Alt Bom` already exists. It adds `PV_FOUND` and
 `PV_CHECK` (`Exists` / `Missing`; `ALL BOM` rows are not checked yet, only listed) and writes back
 into FILE unless `-o` is given. Production version commands, rules and the open ALL BOM concern:
 [`docs/production_version.md`](docs/production_version.md).

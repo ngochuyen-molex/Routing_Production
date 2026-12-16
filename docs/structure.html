@@ -143,7 +143,7 @@ flowchart LR
     <span class="d">core/</span>                 <span class="c"># config.py, db.py, clean.py, excel.py - no business logic</span>
     <span class="d">data/</span>                 <span class="c"># SQL only, one module per SAP domain:</span>
                           <span class="c">#   routing, bom, production_version, operation_values, material, tpm</span>
-    <span class="d">checks/</span>               <span class="c"># routing_condition, alt_bom, delete_status, operation_values,</span>
+    <span class="d">checks/</span>               <span class="c"># delete_status, operation_values,</span>
                           <span class="c">#   production_version, pv_exist, routings_by_tool, tpm_exist</span>
     <span class="d">opc/</span>                  <span class="c"># add_tpm, delete_tpm, update_tpm_priority, add_workflow, compare_workflow, tpm_common</span>
 
@@ -212,7 +212,7 @@ flowchart LR
   <thead><tr><th>Command</th><th>What</th></tr></thead>
   <tbody>
     <tr><td><code>routing run FILE</code> [<code>--dry-run</code>, <code>--phase routing|components|pv</code>, <code>--only add|delete|"assign components"</code>, <code>--rows</code>, <code>--slow</code>, <code>--sheet</code>]</td><td>SAP routing automation</td></tr>
-    <tr><td><code>routing check NAME FILE</code></td><td><code>routing-condition</code>, <code>alt-bom</code>, <code>delete-status</code>, <code>operation-values</code> (aliases <code>operation-capacity</code>, <code>util-eff</code>), <code>routings-by-tool</code>, <code>tpm-exist</code>, <code>pv-count</code>, <code>pv-by-group</code>, <code>pv-by-attributes</code>, <code>pv-fallback</code>, <code>pv-exist</code></td></tr>
+    <tr><td><code>routing check NAME FILE</code></td><td><code>delete-status</code>, <code>operation-values</code> (aliases <code>operation-capacity</code>, <code>util-eff</code>), <code>routings-by-tool</code>, <code>tpm-exist</code>, <code>pv-count</code>, <code>pv-by-group</code>, <code>pv-by-attributes</code>, <code>pv-fallback</code>, <code>pv-exist</code></td></tr>
     <tr><td><code>routing opc NAME</code></td><td><code>add-tpm</code>, <code>add-workflow</code>, <code>compare-workflow</code>, <code>delete-tpm</code>, <code>update-tpm-priority</code></td></tr>
     <tr><td><code>routing list</code></td><td>show all commands</td></tr>
   </tbody>
@@ -247,8 +247,8 @@ For reference:</p>
 <div class="table-wrap"><table>
   <thead><tr><th>Old root script</th><th>Now</th></tr></thead>
   <tbody>
-    <tr><td>check_routing_condition.py</td><td>checks/routing_condition.py (SQL in data/routing.py)</td></tr>
-    <tr><td>alt_bom_count.py</td><td>checks/alt_bom.py (SQL in data/bom.py)</td></tr>
+    <tr><td>check_routing_condition.py</td><td>removed (2026-12-15): <code>routing run</code> checks while planning</td></tr>
+    <tr><td>alt_bom_count.py</td><td>removed (2026-12-15): <code>routing run</code> writes <code>ACTIVE_ALT_BOMS</code> (SQL kept in data/bom.py)</td></tr>
     <tr><td>check_delete.py</td><td>checks/delete_status.py</td></tr>
     <tr><td>check_operation_capacity.py, check_util_eff.py</td><td>checks/operation_values.py (merged 2026-11-16; old names are CLI aliases)</td></tr>
     <tr><td>count_production_version.py + lookup_production_version.py</td><td>checks/production_version.py</td></tr>

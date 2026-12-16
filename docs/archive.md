@@ -81,12 +81,11 @@ removed. The code is kept, not importable, in `archive/`:
   `ALT_BOM_COUNT`).
 - `archive/pre_uipath_launcher.py` - was the repo-root `pre_uipath.py` shim for UiPath / VBS.
 
-The same results are still available from the two checks:
-
-```powershell
-routing check routing-condition C:\path\input.xlsx
-routing check alt-bom C:\path\input.xlsx
-```
+`routing run` now does both while planning: the routing condition check (result in the RESULT_
+columns) and the active alt BOMs (column `ACTIVE_ALT_BOMS`, the numbers, e.g. `1, 3`).
+`checks/routing_condition.py` and `checks/alt_bom.py` were removed 2026-12-15, so
+`archive/pre_uipath.py` no longer imports; their SQL is kept as reference in `data/routing.py`
+(`SQL_MATERIALS_AT_PLANT`, `SQL_ROUTINGS_WITH_RESOURCE`) and `data/bom.py` (`SQL_ALT_BOM_COUNT`).
 
 To restore: `git mv` both files back, re-add the `pre-uipath` subparser in `src/routing/cli.py`
 (and `legacy_script` for the root shim), see commit "Archive pre-uipath".
@@ -94,10 +93,9 @@ To restore: `git mv` both files back, re-add the `pre-uipath` subparser in `src/
 ## Use from other code
 
 ```python
-from routing.checks.routing_condition import check_routing_exists
-from routing.checks.alt_bom import check_alt_bom_count
+from routing.checks.delete_status import check_routing_deleted_status
 
-df = check_alt_bom_count(check_routing_exists(df))   # DataFrame in, DataFrame out
+df = check_routing_deleted_status(df)   # DataFrame in, DataFrame out
 ```
 
 Every check has a pure `check_xxx(df, conn=None, plant=PLANT)` function and a `run(path)`

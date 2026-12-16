@@ -399,7 +399,7 @@ OpCenter side: **not in the UiPath project** (no TPM / workflow steps in any XAM
 | UiPath piece | Python counterpart | Exists? |
 |---|---|---|
 | CA02 open / group popup / header list | `SAP_automation\change_bom\routing.py` (`open_routing`, `select_group`, `open_header_row`, `find_row`) - matches by group + GrC, not by description | yes |
-| `choose_routing*` (match by description: resource, tool, sorting, not TRIAL) | new matcher; better: take group + GrC from Snowflake (`checks/routing_condition`) and reuse `routing.py` | partly |
+| `choose_routing*` (match by description: resource, tool, sorting, not TRIAL) | new matcher; better: take group + GrC from Snowflake (planner, `MaterialRoutings.matching`) and reuse `routing.py` | partly |
 | `assign_bom_activity` | `routing.py` `assign_components` (two-pass, same rule) | yes |
 | Choose Alternative BOM | `routing.py` `open_component_allocation` (by value) | yes |
 | MM02 add version | `production_version.py` (`open_production_versions`, `read_versions`, `next_version`, `enter_new_version`, `save_material`) | yes |

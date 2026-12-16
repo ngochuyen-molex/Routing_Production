@@ -30,7 +30,7 @@ text). Code: `ProductionVersion.text_for(..., bom_suffix=False)` via `steps/prod
 
 ## pv-exist
 
-Input: `Material`, `group`, `group counter` (from the routing condition check), `Alt Bom`.
+Input: `Material`, `group`, `group counter` (written by `routing run`), `Alt Bom`.
 
 | Alt Bom | Check | PV_CHECK |
 |---|---|---|

@@ -116,7 +116,7 @@ class Routing:
         return [op.work_center for op in self.main_operations()]
 
     def matches(self, resource, *texts):
-        """THE rule of checks/routing_condition: `resource` is the work center of one of the
+        """THE routing rule: `resource` is the work center of one of the
         operations, and every non-blank text (tool, work center, sorting) is in the description."""
         if not resource or resource not in self.work_centers():
             return False
@@ -161,13 +161,11 @@ class MaterialRoutings:
     def get(self, key):
         return next((r for r in self.routings if r.key == key), None)
 
-    def matching(self, resource, *texts, trial_rule=True):
+    def matching(self, resource, *texts):
         """Routings the row can mean, best first: active before flagged, then newest counter.
-        trial_rule (routing automation): a normal resource only matches normal routings, a trial
-        resource (MDTRIAL, ...) only trial ones. checks/routing_condition passes False: there a
-        trial routing still counts as existing."""
+        A normal resource only matches normal routings, a trial resource (MDTRIAL, ...) only trial ones."""
         found = [r for r in self.routings if r.matches(resource, *texts)
-                 and (not trial_rule or r.is_trial == is_trial_resource(resource))]
+                 and r.is_trial == is_trial_resource(resource)]
         return sorted(found, key=lambda r: (r.deleted, -_number(r.key.counter)))
 
     def group_size(self, group):

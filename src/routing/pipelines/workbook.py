@@ -28,6 +28,7 @@ RESULT_COLUMNS = {
 INPUT_RESULT_COLUMN = "RESULT_INPUT"            # row could not be read (unknown Action, missing Capacity, ...)
 KEY_COLUMNS = ("group", "group counter")
 COPY_PLANNED_COLUMN = "COPY_FROM_PLANNED"       # written by the planner, information only
+ALT_BOMS_COLUMN = "ACTIVE_ALT_BOMS"             # written by the planner: active alt BOM numbers, information only
 # COPY_FROM_GROUP / COPY_FROM_GC are filled only by the user (override), never written here
 
 
@@ -118,6 +119,13 @@ class RequestWorkbook:
         for bad in invalid:
             sheet.append([bad.excel_row, "", "", "", "", "", "", "", "", "", "", "", f"input: {bad.message}"])
             self.write(bad.excel_row, INPUT_RESULT_COLUMN, f"Failed: {bad.message}")
+
+    def write_alt_boms(self, states, ctx):
+        """Active alt BOM numbers of each row's material (MAST / STKO usage 1, status 01), e.g. '1, 3';
+        'none' when the material has no active alt BOM."""
+        for row in states:
+            numbers = ctx.alt_boms(row.request.material)
+            self.write(row.request.excel_row, ALT_BOMS_COLUMN, ", ".join(map(str, numbers)) or "none")
 
     def log(self, row, step_name, result):
         sheet = self.book[LOG_SHEET] if LOG_SHEET in self.book.sheetnames else self._new_log()

@@ -27,7 +27,7 @@ class SapSkip(SapError):
 
 
 # status bar texts that mean "skip this row" (UiPath create_routing_*, inactive_routing, production_version_main).
-# E3 is normally skipped while planning already (pipelines/run.SKIP_MATERIAL_STATUSES); this is the safety net.
+# E3 is normally skipped while planning already (pipelines/run.skip_reason, any E status); this is the safety net.
 # Other material status messages (S1, S2) are not a skip: a warning gets an extra Enter (pass_warnings).
 SKIP_TEXT = re.compile(r"\bE3\b|NOT EXIST", re.IGNORECASE)
 WARNING_ENTERS = 2                      # UiPath sends an extra Enter after the initial screen

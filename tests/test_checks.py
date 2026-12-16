@@ -1,7 +1,7 @@
 """Check logic with a fake connection: no Snowflake needed."""
 import pandas as pd
 
-from routing.checks import alt_bom, operation_values, routing_condition
+from routing.checks import operation_values
 
 
 class FakeCursor:
@@ -33,61 +33,6 @@ class FakeConn:
 
     def cursor(self):
         return self.cur
-
-
-MAT = "000000000000012345"
-RESPONSES = {
-    "SELECT DISTINCT mp.MATNR\n": (["MATNR"], [(MAT,)]),
-    "pk.KTEXT AS ROUTING_DESCRIPTION": (
-        ["MATNR", "RESOURCE", "ROUTING_DESCRIPTION", "ROUTING_GROUP", "GROUP_COUNTER", "DELETION_FLAG"],
-        [(MAT, "MD01", "MD01 T555 production", "M0001", "02", " ")]),
-    "ALT_BOM_COUNT": (["MATNR", "ALT_BOM_COUNT"], [(MAT, 2)]),
-}
-
-
-def input_df():
-    return pd.DataFrame({
-        "Material": [12345.0, 12345.0, 12345.0, 99999.0],
-        "Resource": ["MD01", "MD01", "MD02", "MD01"],
-        "Tool": ["T555", "T777", "", ""],
-    })
-
-
-def test_routing_condition_flags():
-    out = routing_condition.check_routing_exists(input_df(), conn=FakeConn(RESPONSES))
-    assert out["SKIP"].tolist() == [1, 0, 0, 2]
-    assert out.loc[0, "group"] == "M0001"
-    assert out.loc[0, "group counter"] == "2"
-    assert out["SKIP_REASON"].tolist()[-1] == "Material not at plant"
-
-
-def test_routing_condition_flags_deleted_routing_for_reactivation():
-    # like 522690630: GC 15 (L52269#5) has the deletion flag, GC 14 (L52269#5) is active
-    rows = [(MAT, "MF50-11", "MF50-11 - 12345 - L52269#5", "M0001", "15", "X"),
-            (MAT, "MF50-10", "MF50-10 - 12345 - L52269#5", "M0001", "14", " "),
-            (MAT, "MF50-10", "MF50-10 - 12345 - L52269#5", "M0001", "13", "X")]
-    responses = {**RESPONSES, "pk.KTEXT AS ROUTING_DESCRIPTION": (
-        RESPONSES["pk.KTEXT AS ROUTING_DESCRIPTION"][0], rows)}
-    df = pd.DataFrame({"Material": [12345, 12345], "Resource": ["MF50-11", "MF50-10"],
-                       "Tool": ["L52269#5", "L52269#5"]})
-    out = routing_condition.check_routing_exists(df, conn=FakeConn(responses))
-    assert out["SKIP"].tolist() == [3, 1]
-    assert out["SKIP_REASON"].tolist() == ["Inactive", "Routing already exists"]
-    assert out["group counter"].tolist() == ["15", "14"]   # active GC 14 wins over flagged GC 13
-
-
-def test_queries_use_bound_params():
-    conn = FakeConn(RESPONSES)
-    routing_condition.check_routing_exists(input_df(), conn=conn)
-    for sql, params in conn.cur.executed:
-        assert MAT not in sql          # material is a parameter, not pasted into SQL
-        assert "1901" in params
-
-
-def test_alt_bom_count_fills_zero():
-    df = pd.DataFrame({"Material": ["12345", "99999"]})
-    out = alt_bom.check_alt_bom_count(df, conn=FakeConn(RESPONSES))
-    assert out["ALT_BOM_COUNT"].tolist() == [2, 0]
 
 
 OP_COLUMNS = ["MATNR", "ROUTING_GROUP", "GROUP_COUNTER", "ROUTING_DESCRIPTION", "OPERATION_NUMBER",

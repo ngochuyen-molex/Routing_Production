@@ -13,7 +13,7 @@ SQL_MATERIAL_STATUS = """
 
 
 def material_status(conn, materials, plant=PLANT):
-    """Plant-specific material status (MARC.MMSTA, e.g. E3 = not active in this plant, S1 / S2).
+    """Plant-specific material status (MARC.MMSTA, E1 / E2 obsolete, E3 not active in this plant, S1 / S2).
     Columns: MATERIAL (no leading zeros), MATERIAL_STATUS ('' = none).
     Used by: steps/base.Context.material_status (planner of `routing run`)"""
     return query_in_batches(conn, SQL_MATERIAL_STATUS, [to_sap_matnr(m) for m in materials],

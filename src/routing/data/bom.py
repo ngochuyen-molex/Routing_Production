@@ -21,13 +21,15 @@ SQL_ALT_BOM_NUMBERS = "SELECT DISTINCT m.MATNR, LTRIM(m.STLAL, '0') AS ALT_BOM" 
 
 
 def alt_bom_count(conn, materials, plant=PLANT):
-    """Active alternative BOMs (usage 1, status 01) per material. Columns: MATNR, ALT_BOM_COUNT."""
+    """Active alternative BOMs (usage 1, status 01) per material. Columns: MATNR, ALT_BOM_COUNT.
+    Used by: nothing - kept as reference (checks/alt_bom.py removed 2026-12-15; `routing run` writes
+    the numbers themselves to ACTIVE_ALT_BOMS)"""
     return query_in_batches(conn, SQL_ALT_BOM_COUNT, [to_sap_matnr(m) for m in materials],
                             params_before=[plant], columns=["MATNR", "ALT_BOM_COUNT"])
 
 
 def alt_bom_numbers(conn, materials, plant=PLANT):
     """The active alternative BOM numbers themselves (1 and 3 when 2 is gone). Columns: MATNR, ALT_BOM.
-    Used by: resolve/routings.py (production versions for ALL BOM)"""
+    Used by: resolve/routings.py (planner: ALL BOM, component allocation, ACTIVE_ALT_BOMS column)"""
     return query_in_batches(conn, SQL_ALT_BOM_NUMBERS, [to_sap_matnr(m) for m in materials],
                             params_before=[plant], columns=["MATNR", "ALT_BOM"])

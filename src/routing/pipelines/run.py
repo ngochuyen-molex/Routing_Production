@@ -11,10 +11,21 @@ from routing.pipelines.workbook import RequestWorkbook
 from routing.sap.session import SapSkip
 from routing.steps.base import Context
 
-# Plant material status (MARC.MMSTA) that SAP refuses for CA01 / CA02 / MM02: the whole row is
-# skipped while planning. Other statuses (S1 "S+E in this plant", S2 "S+E in other plants") go
-# ahead; their SAP warning gets an extra Enter (SapSession.pass_warnings).
-SKIP_MATERIAL_STATUSES = {"E3": "not active in this plant"}
+# Plant material status (MARC.MMSTA) starting with E (E1 obsolete with replacement, E2 obsolete
+# without, E3 not active in this plant): the whole row is skipped while planning, every phase.
+# Other statuses (S1 "S+E in this plant", S2 "S+E in other plants") go ahead; their SAP warning
+# gets an extra Enter (SapSession.pass_warnings).
+SKIP_STATUS_PREFIX = "E"
+STATUS_TEXTS = {"E1": "obsolete with replacement", "E2": "obsolete without replacement",
+                "E3": "not active in this plant"}
+
+
+def skip_reason(status):
+    """'' = run the row, else why the whole row is skipped."""
+    if not status.upper().startswith(SKIP_STATUS_PREFIX):
+        return ""
+    text = STATUS_TEXTS.get(status.upper())
+    return f"material status {status}" + (f" ({text})" if text else "")
 
 
 @dataclass
@@ -57,18 +68,19 @@ def plan_rows(states, ctx, phases=PHASES, recipes=recipe_book.RECIPES):
     # + the refer_material of Create rows (copy source of another material), one query for all
     ctx.load_routings(materials + [s.request.source_material for s in states])
     ctx.load_material_status(materials)
+    ctx.load_alt_boms(materials)
     changes = [s.request.material for s in states if s.request.action is Action.CHANGE]
     if changes:
         ctx.load_routing_values(changes)
     for row in states:
         steps = recipe_book.steps_for(row, phases, recipes)
         row.plan.steps = [s.name for s in steps]
-        status = ctx.material_status(row.request.material)
+        reason = skip_reason(ctx.material_status(row.request.material))
         for step in steps:
             if row.done(step.name):
                 continue
-            if status in SKIP_MATERIAL_STATUSES:        # SAP would refuse it: never open CA01 / CA02 / MM02
-                row.plan.skip[step.name] = f"material status {status} ({SKIP_MATERIAL_STATUSES[status]})"
+            if reason:                                  # never open CA01 / CA02 / MM02 for this row
+                row.plan.skip[step.name] = reason
                 continue
             try:
                 step.plan(row, ctx)
@@ -165,6 +177,7 @@ def run(path, phases=PHASES, only=None, rows=None, dry_run=False, slow=False, sh
     try:
         plan_rows(states, ctx, phases, recipes)
         book.write_plan(states, invalid)
+        book.write_alt_boms(states, ctx)                                  # every row, also on --dry-run
         write_create_cycle_times(book, [row.request for row in states])   # Create rows, also on --dry-run
         if not dry_run:
             try:

@@ -15,7 +15,8 @@ Nothing has been run against real SAP yet.
 - [x] CA01 copy dialog: "Select Type", "Select Object to be Copied", copy list 2120 each shown or
       not; nothing shown -> only with 1 routing of the material (UiPath `find_valid_routing_tocopy`) (2026-11-18)
 - [x] "Choose Alternative BOM": row by AltBOM value; BOM usage other than 1 -> stop (2026-11-18)
-- [x] Material status (CA01, CA02, MM02 alike): **E3** (not active in this plant) -> every step of
+- [x] Material status (CA01, CA02, MM02 alike): **any status starting with E** (E1 obsolete with
+      replacement, E2 obsolete without, E3 not active in this plant; E1 / E2 added 2026-12-15) -> every step of
       the row Skipped **while planning** from Snowflake MARC.MMSTA, SAP is never opened; **S1 / S2**
       (S+E in this / other plants) -> planned normally, their SAP warning gets an extra Enter (max 2);
       safety net in SAP: `E3` / `NOT EXIST` in the status bar -> Skipped (2026-11-18)
@@ -123,8 +124,6 @@ Nothing has been run against real SAP yet.
       `docs/architecture.md` section 9 "Copy from another material".
 - [ ] Dry run does not fix the Delete target (the real run plans again). Proposal: the dry run
       writes the planned group / group counter into Delete rows.
-- [ ] `routing check routing-condition` still counts trial routings as existing (H.3) - keep or
-      follow the automation's trial rule?
 - [ ] Action `Assign Components` on a plating (PLT) row still allocates components (Add excludes
       PLT: plating needs a new BOM). Proposal: skip PLT for Assign Components too.
 - [ ] Full SAP flow of `CreateRouting`, `CreateProductionVersion`, `DeleteProductionVersion` is only
@@ -281,7 +280,7 @@ Same navigation and UI interaction as `SAP_automation/change_bom/routing.py` (`p
 Active alt BOM = MAST usage `STLAN = 1` (production) + STKO status `STLST = 01` (active) + still in
 SAP (`DW_SOFT_DELETE_FLAG = 0` on MAST and STKO; 49 rows at 1901 were gone from SAP but counted
 as active before 2026-11-18). Query: `data/bom.SQL_ACTIVE_ALT_BOMS` (also used by the pv phase
-and `alt_bom_count`).
+and the `ACTIVE_ALT_BOMS` column; `alt_bom_count` is kept as reference only).
 
 **Per alt BOM** (one CA02 pass each, saved each time):
 
@@ -337,7 +336,7 @@ own Enter (`mm02.open_versions`). Test: `test_initial_screen_warning_gets_extra_
 Code: `steps/routing.py` `matching_routings` / `single_routing`, rule in `model/entities.py`
 (`Routing.matches`, `MaterialRoutings.matching`), data from `data/routing.routing_operations`
 (one Snowflake query for all materials of the file, read while planning, before SAP is touched).
-`checks/routing_condition.py` uses the same matching rule (see the trial exception below).
+(`checks/routing_condition.py` used the same rule; removed 2026-12-15.)
 
 **1. `group` and `group counter` both filled -> exactly that routing.** The routing with this
 material + group + group counter is taken from the Snowflake list; resource / tool are not used.
@@ -345,7 +344,7 @@ Group + group counter identify one routing in SAP, so there is never more than o
 Snowflake -> `Skipped: routing not found`; nothing else is chosen instead. In CA02 the same group
 is picked in the group popup and the same counter in the header list (never by position).
 
-**2. Blank -> found in Snowflake** by the routing-condition rule: `Resource` is a work center of
+**2. Blank -> found in Snowflake** by the matching rule: `Resource` is a work center of
 one of the routing's operations, `Tool` and `Sorting/ Lubricant` (when filled) are in its name.
 
 | Matches (active routings) | Result |
@@ -368,8 +367,7 @@ status-4 trial routings at plant 1901, 2026-11-18).
 | normal machine (e.g. `MF15-17`) | normal routings only - a TRIAL routing is never deleted or counted | normal routing only |
 | trial work center (e.g. `MDTRIAL`) | trial routings only | trial routing only (status 4, not flagged), never a normal one |
 
-`routing check routing-condition` keeps counting trial routings as existing (it reports what is in
-SAP); only the routing automation separates them. Production versions are not created for trial
+Production versions are not created for trial
 routings (unchanged). Tests: `test_trial_resource_only_finds_and_copies_trial_routings`,
 `test_delete_never_picks_a_trial_routing_for_a_normal_resource`.
 

@@ -47,10 +47,15 @@ class Context:
             self._versions.update(routing_resolve.load_versions(self.sf, [material], self.plant))
         return self._versions[material]
 
+    def load_alt_boms(self, materials):
+        """Active alternative BOM numbers of these materials in one query (planner)."""
+        missing = [m for m in dict.fromkeys(materials) if m not in self._alt_boms]
+        if missing:
+            self._alt_boms.update(routing_resolve.load_alt_boms(self.sf, missing, self.plant))
+
     def alt_boms(self, material):
         """Active alternative BOM numbers of one material, e.g. [1, 2, 3]."""
-        if material not in self._alt_boms:
-            self._alt_boms.update(routing_resolve.load_alt_boms(self.sf, [material], self.plant))
+        self.load_alt_boms([material])
         return self._alt_boms[material]
 
     def load_routing_values(self, materials):

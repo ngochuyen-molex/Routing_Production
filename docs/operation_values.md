@@ -37,7 +37,7 @@ is never taken as the final step:
 | `Missing capacity` | `Capacity` or `Tool Cavity` blank in the Excel | fill the Excel |
 | `No final step PP94 (ZP04 = trial routing)` | routing found, it ends with ZP04: a trial routing | check the right (non-trial) routing was matched; fill group / group counter |
 | `No final step PP94` | routing found, but it has neither PP94 nor ZP04 (e.g. regrinding: 0020 is the only step) | check in CA02 whether a final step is expected |
-| `No routing found` | no routing matches material + resource (+ tool), or group / group counter | check the input; run `routing-condition` / `delete-status` |
+| `No routing found` | no routing matches material + resource (+ tool), or group / group counter | check the input; run `routing run --dry-run` / `delete-status` |
 
 The summary printed at the end counts these as `Routing without final step PP94: N`.
 

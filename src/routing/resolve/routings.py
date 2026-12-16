@@ -47,22 +47,6 @@ def routings_from_operations(df, materials=()):
     return _by_material(grouped, materials)
 
 
-def routings_from_resources(df, materials=()):
-    """data.routing.routings_with_resource rows (one per work center) -> {material: MaterialRoutings}.
-    Operations carry only the work center (enough for Routing.matches)."""
-    grouped = defaultdict(list)
-    if not df.empty:
-        df = df.assign(MATERIAL=df["MATNR"].map(from_sap_matnr), COUNTER=df["GROUP_COUNTER"].map(_counter))
-        for (material, group, counter), rows in df.groupby(["MATERIAL", "ROUTING_GROUP", "COUNTER"], sort=False):
-            first = rows.iloc[0]
-            grouped[material].append(Routing(
-                key=RoutingKey(material, _text(group), counter),
-                description=_text(first.ROUTING_DESCRIPTION),
-                deleted=_text(first.DELETION_FLAG) == "X",
-                operations=tuple(Operation(number="", work_center=_text(wc)) for wc in rows["RESOURCE"])))
-    return _by_material(grouped, materials)
-
-
 def versions_from_frame(df, materials=()):
     """data.production_version.by_routing rows -> {material: MaterialVersions}."""
     grouped = defaultdict(list)
