@@ -130,8 +130,23 @@ of repeating it. When something is checked, tick it here (with the date) and add
       PLT: plating needs a new BOM). Proposal: skip PLT for Assign Components too.
 - [ ] Full SAP flow of `CreateRouting`, `CreateProductionVersion`, `DeleteProductionVersion` is only
       tested at planning level / partly with a fake SAP; the first live runs are the real test.
-- [ ] Overlap: `checks/operation_values.py`, `delete_status.py`, `routings_by_tool.py` still have
-      their own matching instead of the shared rule (`model/entities.py`) - clean up later.
+- [ ] **Clean up the standalone checks** (`src/routing/checks/`, `routing <cmd> FILE.xlsx`; reviewed
+      2026-12-16, user to decide). They are the pre-UiPath Excel checks; `routing run` / `--dry-run`
+      now does most of them while planning. Their own matching is still the old **name** rule
+      (Tool in the description), which misses ~28% of routings (H.2).
+
+      | Command | What it does | Covered by `routing run`? | Suggestion |
+      |---|---|---|---|
+      | `operation-values` (aliases `operation-capacity`, `util-eff`) | SAP values vs Excel: 0020 capacity, sorting capacity, final = Capacity x Cavity, std values 1.000 H, header qty, Eff / Util | **No** - nothing re-checks SAP after Create / Change (Change only checks the Before values) | **Keep** as the after-run audit (wait ~15 min, Snowflake lags SAP); switch to `MaterialRoutings.matching` |
+      | `delete-status` | Material + Resource -> 0020 routing deleted?, group / counter, material status | Yes: Delete planner (target routing, `already inactive`, E-status skip, Plan sheet) | Remove (Resource only: lists several routings without telling them apart) |
+      | `routings-by-tool` | Material + Tool -> machine at 0020 | No, but only fills missing `Resource` in an input | Keep only if requests still come without Resource; then switch to work-center matching |
+      | `pv-count`, `pv-by-group`, `pv-by-attributes`, `pv-fallback` | MKAL reports | Mostly: pv phase reads existing versions per routing + alt BOM | Remove the 3 lookups; keep `pv-count` only as an ad-hoc report |
+      | `pv-exist` | version exists for group / counter + Alt Bom | Yes: the pv planner (same shared code) | Remove |
+      | `tpm-exist` | Tool Plan Matrix exists in OpCenter per material | Yes in effect: opc reads the TPM itself (`fetch_existing_tool_plan_matrix`) | Optional quick lookup; can go |
+
+      Also: `archive/pre_uipath.py` imports `checks/routing_condition.py` and `checks/alt_bom.py`
+      (removed 2026-12-15), so it no longer runs. When removing, update `cli.py`, `tests/test_checks.py`,
+      the `Used by:` notes in `data/*.py`, `architecture.md` 0.2 and the README command list.
 
 ### Scope
 - [x] Only the UiPath files that are run (and what they invoke) are migrated (`architecture.md` 0) (2026-11-18)
