@@ -13,6 +13,15 @@ change BOMs). Both are set up the same way.
 
 ## Setup (once per PC)
 
+### Portable Windows delivery (release candidate)
+
+For laptops where installing Python separately is undesirable, see
+[Portable setup](docs/Portable_Setup.md). The build creates a ZIP containing `routing.exe`
+and its support folder; copying the existing Python console launcher is not sufficient.
+Recipient-laptop validation and IT approval are still required. The business-only operator/IE
+reference is [Routing User Guide](docs/Routing_User_Guide.docx), marked draft for IE review.
+The Python installation options below remain supported.
+
 ### 1. What the PC needs
 
 | Needed | For | How to check |

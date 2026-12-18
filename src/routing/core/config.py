@@ -1,10 +1,17 @@
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-# repo root = src/routing/core/config.py -> up 3
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+def application_root():
+    # Frozen support files live under _internal; editable settings belong beside the EXE.
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[3]
+
+
+PROJECT_ROOT = application_root()
 load_dotenv(PROJECT_ROOT / ".env")
 
 PLANT = os.getenv("ROUTING_PLANT", "1901")
